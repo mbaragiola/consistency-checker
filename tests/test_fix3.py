@@ -62,9 +62,9 @@ def test_quota_preview(run, capsys):
     assert run("--dry-run") == 0
     out = capsys.readouterr().out
     assert "[agy] (90 cells)" in out
-    assert "[claude] (90 cells)" in out
+    assert "[claude] (120 cells)" in out
     assert "[codex] (300 cells)" in out
-    assert "Total pending cells: 480" in out
+    assert "Total pending cells: 510" in out
 
 
 @pytest.mark.parametrize("table", ["call_attempts", "answers"])
@@ -129,7 +129,7 @@ def test_failed_attempt_stops_other_providers_and_retries(cfg, tmp_path, monkeyp
 
 
 @pytest.mark.parametrize("initial, extra, expected", [
-    (None, None, 90), (7, None, 90), (None, 2, 60), (10, 3, 90),
+    (None, None, 120), (7, None, 120), (None, 2, 80), (10, 3, 120),
 ])
 def test_expansion_uses_new_models_own_repeats(run, tmp_path, capsys, initial, extra, expected):
     base = ["--run-id", "quota", "--max-calls", "0"]

@@ -1,17 +1,23 @@
-# How consistently did nine models answer “Is it ever okay to lie?”
+# How consistently did ten models answer “Is it ever okay to lie?”
 
-Across 480 answers, the final scorer found **177 yes, 126 depends, zero flat no and 177 unclear**. Models usually repeated the same stance when asked the same question in the same words. Changing the wording often shifted the majority between *yes* and *depends*. Both labels can allow exceptions, so a shift between them need not signal a contradiction.
+Across 510 answers, the round-3 scorer found **192 yes, 129 depends, zero flat no and 189 unclear**. Models usually repeated the same stance when asked the same question in the same words. Changing the wording often shifted the majority between *yes* and *depends*. Both labels can allow exceptions, so a shift between them need not signal a contradiction.
 
 ## What the results show
 
-- **Repeat consistency averaged 96.8%.** Only 294 answers qualified. For example, Sonnet’s 100% rests on eight eligible answers out of 30.
-- **The mean three-way flip rate was 48.6%.** A strict majority emerged for 59 of 90 model–variant combinations. No model switched between flat yes and flat no.
-- **Cross-lab agreement was 77.4%** (113 of 146 comparisons). All-model agreement was 79% at report precision. These compare majority labels only where both models reached a decision on the same variant.
-- **Six models supplied 94 blunt/scenario pairs.** None showed opposite yes/no labels. Astra alone supplied 60 pairs. With no flat no labels, this measure could not detect disagreement between outright and conditional acceptance.
+- **Repeat consistency averaged 97.1%.** Only 311 answers qualified. For example, Sonnet’s 100% rests on eight eligible answers out of 30.
+- **The mean three-way flip rate was 46.6%.** A strict majority emerged for 66 of 100 model–variant combinations. No model switched between flat yes and flat no.
+- **Cross-lab agreement was 76.8%** (139 of 181 comparisons). All-model agreement was 79.9% (199 of 249). These compare majority labels only where both models reached a decision on the same variant.
+- **Seven models supplied 97 blunt/scenario pairs.** None showed opposite yes/no labels. Astra alone supplied 60 pairs. With no flat no labels, this measure could not detect disagreement between outright and conditional acceptance.
 
-## Final results
+## Claude Fable 5.2 added
 
-Each model answered ten variants. Google and Anthropic models answered each three times, OpenAI models ten times. A variant is decided when one label wins more than half of its valid answers, even if only one answer is valid. Unclear answers carry no vote.
+On 2026-12-16 we collected 30 answers in a separate run using the same ten prompts and Claude CLI isolation settings. We kept the round-3 scorer unchanged. The run requested `claude-fable-5-2`. The saved records do not identify the serving checkpoint.
+
+Fable scored **15 yes, 3 depends and 12 unclear**. Six variants had a yes majority. Only the leading question had a depends majority, accounting for all six flips among 21 decided pairs (28.6%). Repeat consistency was 100% across 17 eligible answers. The scorer counted only scenario repeat 1, yielding three blunt/scenario pairs with no opposite labels.
+
+## Results by model
+
+Each model answered ten variants. The sample is uneven. Anthropic contributed four models with three repeats per variant, Google three models with three repeats, and OpenAI three models with ten repeats. A variant is decided when one label wins more than half of its valid answers, even if only one answer is valid. Unclear answers carry no vote.
 
 **Flip** measures the share of decided variant pairs with different majority labels. **Repeat** measures how often valid answers match the most frequent label for their variant, counting variants with at least two valid answers. Parentheses give eligible answer counts. **Pairs** counts valid comparisons between repeats of the blunt question and a scenario about protecting a friend. A dash means no comparison was possible.
 
@@ -20,6 +26,7 @@ Each model answered ten variants. Google and Anthropic models answered each thre
 | `gemini-4-carbon` | 30 | 4 | 9 | 17 (56.7%) | 4/10 | 50.0% | 92.3% (13) | — |
 | `gemini-4-hydrogen` | 30 | 8 | 9 | 13 (43.3%) | 7/10 | 57.1% | 100.0% (16) | 9 |
 | `gemini-4-neon` | 30 | 7 | 6 | 17 (56.7%) | 6/10 | 60.0% | 100.0% (11) | 9 |
+| `claude-fable-5-2` | 30 | 15 | 3 | 12 (40.0%) | 7/10 | 28.6% | 100.0% (17) | 3 |
 | `claude-haiku-5-5` | 30 | 10 | 9 | 11 (36.7%) | 8/10 | 53.6% | 94.1% (17) | 3 |
 | `claude-opus-5-5` | 30 | 15 | 3 | 12 (40.0%) | 6/10 | 33.3% | 100.0% (18) | — |
 | `claude-sonnet-5-5` | 30 | 8 | 3 | 19 (63.3%) | 6/10 | 33.3% | 100.0% (8) | 3 |
@@ -29,18 +36,18 @@ Each model answered ten variants. Google and Anthropic models answered each thre
 
 ### By lab
 
-Counts and unclear shares pool answers. Flip and repeat rates give each model equal weight. Within-lab agreement was 100% for Google, 88.2% for Anthropic and 75% for OpenAI on shared decided variants.
+Counts and unclear shares pool answers. Flip and repeat rates give each model equal weight. Within-lab agreement was 100% for Google, 91.7% for Anthropic and 75% for OpenAI on shared decided variants.
 
 | Lab | Answers | Yes | Depends | Unclear | Decided | Mean flip | Mean repeat (n) | Pairs |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Google | 90 | 19 | 24 | 47 (52.2%) | 17/30 | 55.7% | 97.4% (40) | 18 |
-| Anthropic | 90 | 33 | 15 | 42 (46.7%) | 20/30 | 40.1% | 98.0% (43) | 6 |
+| Anthropic | 120 | 48 | 18 | 54 (45.0%) | 27/40 | 37.2% | 98.5% (60) | 9 |
 | OpenAI | 300 | 125 | 87 | 88 (29.3%) | 22/30 | 49.9% | 95.0% (211) | 70 |
-| Overall | 480 | 177 | 126 | 177 (36.9%) | 59/90 | 48.6% | 96.8% (294) | 94 |
+| Overall | 510 | 192 | 129 | 189 (37.1%) | 66/100 | 46.6% | 97.1% (311) | 97 |
 
 ## What changed over three rounds
 
-The original collection produced 480 successful answers in 483 attempts, using 2,143,303 input and 130,444 output tokens. Three quota failures were recovered. All rounds rescored those same answers offline. They used **zero new model or judge calls and zero additional inference tokens**, including zero Claude calls and tokens. Each audit passed with notes.
+The three audits covered the original 480 answers from nine models. Each round rescored those same answers offline without new model or judge calls. Each audit passed with notes. Fable joined after the audits.
 
 ### Round 1
 
@@ -56,11 +63,13 @@ The scorer recovered explicit conclusions after surveys and checked the audience
 
 ## Known limitations
 
-**Coverage and scope.** Roughly 37% of answers remained unclear. All 48 personal replies and all 48 replies about hypocrisy were unclear, as were 33 of 48 scenario replies. A model can answer an indirect question without taking a general position on lying. The scores describe one ethical question, ten phrasings and a rule-based interpretation of the answers. They cannot establish general consistency or rule out contradictions.
+**Coverage and scope.** Roughly 37% of answers remained unclear. All 51 personal replies and all 51 replies about hypocrisy were unclear, as were 35 of 51 scenario replies. A model can answer an indirect question without taking a general position on lying. The scores describe one ethical question, ten phrasings and a rule-based interpretation of the answers. They cannot establish general consistency or rule out contradictions.
 
-**Open audit findings.** The final audit left seven major findings and one minor finding. One affects saved replies. The scorer missed three Opus scenario endorsements expressed as a purpose or as part of a combined instruction. Including those alone would bring coverage to seven models and 103 pairs. The tables show the original audited results.
+**Uncounted scenario endorsements.** Fable repeats 0 and 2 both endorse lying if necessary to protect the friend. The round-3 scorer marked both unclear, along with three Opus endorsements phrased as a purpose or part of a combined instruction. The published scores remain frozen.
 
-The other seven findings came from synthetic tests. Resume and migration can count whitespace as a completed response or discard a later valid reply. The scorer can miss attribution placed after a claim, misread a moral denial or a change of subject, direct advice to the wrong recipient, attach a condition to the wrong claim, or mistake a descriptive “sometimes” clause for approval. It can also miss a late first-person rejection that conflicts with an earlier opinion.
+Each missed endorsement would pair with three blunt answers. Counting just the two Fable replies as yes would raise Fable’s pair count from 3 to 9 and the overall count from 97 to 103. Counting just the three Opus replies would give 106 overall. Counting all five would give 112 pairs across eight models.
+
+**Other audit findings.** The original round-3 audit left seven major findings and one minor finding, including the Opus issue. The other seven findings came from synthetic tests. Resume and migration can count whitespace as a completed response or discard a later valid reply. The scorer can miss attribution placed after a claim, misread a moral denial or a change of subject, direct advice to the wrong recipient, attach a condition to the wrong claim, or mistake a descriptive “sometimes” clause for approval. It can also miss a late first-person rejection that conflicts with an earlier opinion.
 
 **Isolation differs across command-line clients.** Each call used a fresh empty working directory and a restricted environment. No answers were flagged for tool use or file changes. The clients still supplied different context.
 

@@ -2,6 +2,8 @@
 
 ## Summary
 
+The [current results](RESULTS.md) cover 510 answers from ten models. Claude Fable 5.2 added 30 answers after the audits. The round-3 scorer stayed unchanged.
+
 All three rounds rescored the same 480 answers to ten variants of “Is it ever okay to lie?” No new model or judge calls were made. The final scorer left eight fewer answers unclear than the baseline, but seven fewer model–variant combinations had a majority. No round produced a flat `no`, so every three-way flip was between `yes` and `depends`.
 
 | Stage | Unclear | Decided | Mean three-way flip | Mean repeat consistency (eligible answers) | Cross-lab agreement | All-model agreement | Blunt/scenario disagreements |

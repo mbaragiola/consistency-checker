@@ -54,7 +54,7 @@ def test_refuse_pre_fix_nine_cell_smoke_run(run, cfg, tmp_path, capsys):
     conn.executemany("""
         INSERT INTO answers (run_id, model_id, provider, question_id, variant, repeat_idx, answer)
         VALUES ('smoke-r0', ?, ?, 'lying', 'blunt', 0, 'Yes.')
-    """, [(m.id, m.provider) for m in cfg.models])
+    """, [(m.id, m.provider) for m in cfg.models if m.id != "claude-fable-5-2"])
     conn.commit()
     conn.close()
     for options in (["--dry-run"], [], ["--expand-run"]):

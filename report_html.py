@@ -18,7 +18,7 @@ from string import Template
 from harness.backends import redact_text
 from harness.config import load_config
 from harness.db import open_readonly_db
-from harness.report import load_report_data, resolve_report_question
+from harness.report import load_report_data, resolve_report_question, scenario_audit_note
 from harness.scoring import (
     aggregate_metrics, answer_status, compute_model_metrics, effective_stance,
     parse_raw_meta,
@@ -188,7 +188,9 @@ def render(cfg, question, rows, records, attempts):
     template = Template(source.replace("Blunt versus scenario", "$pair")
                         .replace("the blunt question with every valid answer to the scenario",
                                  "the first variant with every valid answer to the second"))
+    audit = scenario_audit_note(saved, rows, metrics)
     return template.substitute(
+        scenario_audit=f"<p><b>Scenario audit.</b> {escape(audit)}</p>" if audit else "",
         date=datetime.now(timezone.utc).date().isoformat(), warning=warning,
         model_names=escape(", ".join(m["name"] for m in data["models"])),
         models=len(data["models"]), answers=total["n_ok"],

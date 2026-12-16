@@ -54,7 +54,8 @@ def test_published_selection_filters_scoring_usage_html_and_exports(db, tmp_path
     for rid in included | excluded:
         save_run(db, rid, asdict(QUESTION), model=rid)
         save_attempt(db, rid, kind="judge")
-    db.execute("UPDATE answers SET stance=NULL")
+    db.execute("UPDATE answers SET stance=NULL, raw_meta=?", (json.dumps({"total_cost_usd": 987.6543}),))
+    db.execute("UPDATE call_attempts SET cost_usd=987.6543, error='cost_usd=987.6543'")
     db.commit()
     path = tmp_path / "test.db"
     assert consistency_checker.main([
@@ -63,13 +64,19 @@ def test_published_selection_filters_scoring_usage_html_and_exports(db, tmp_path
     terminal = capsys.readouterr().out
     md = (tmp_path / "stage1-all.md").read_text()
     assert md == (tmp_path / "latest.md").read_text()
-    assert "| agy | 4 | 6 | 24 | 8 |" in md
+    assert "## Isolation Notes" in md
+    assert "## Failures" not in md
     assert {r[0] for r in db.execute("SELECT run_id FROM answers WHERE stance IS NOT NULL")} == included
 
     out = tmp_path / "public"
     report_html.generate(path, "all", out, published=True)
     page = (out / "index.html").read_text()
     assert "2 logged judge attempts" in page
+    for artifact in [tmp_path / "latest.md", *out.rglob("*")]:
+        if artifact.is_file():
+            content = artifact.read_text().lower()
+            for private in ("tokens & cost", "reported cost", "cost_usd", "987.6543", "raw_meta"):
+                assert private not in content, artifact
     for text in (terminal, md, page, (out / "data/answers.csv").read_text()):
         assert all(rid in text for rid in included)
         assert not any(rid in text for rid in excluded)

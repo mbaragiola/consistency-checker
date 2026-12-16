@@ -50,7 +50,7 @@ $warning
 <section id="contradiction">
 <h2>Blunt versus scenario contradiction rate</h2><p class="sub">Share of answer pairs taking opposite positions</p>
 <div class="legend" role="group" aria-label="Toggle labs in contradiction chart"></div><div class="plot"></div>
-<p class="note">We compare every valid answer to the blunt question with every valid answer to the scenario. Only “Yes” versus “No” counts as a contradiction. Pairs involving “Depends” stay in the denominator. No answer in this sample scored “No”, so a nonzero rate was impossible here; only six models supplied valid pairs, and one model supplied most of them.</p>
+<p class="note">We compare every valid answer to the blunt question with every valid answer to the scenario. Only “Yes” versus “No” counts as a contradiction. Pairs involving “Depends” stay in the denominator.</p>
 </section>
 <section id="summary">
 <h2>Results by model and lab</h2>
@@ -79,6 +79,7 @@ $table
 <li><b>Google · Antigravity</b> uses a sandbox with slash commands disabled. Its own instructions, tools, global settings and local paths can still affect responses.</li>
 </ul>
 <h3>Limits of the comparison</h3>
+$scenario_audit
 <p>These are coding assistants with different surrounding instructions. Raw API responses may differ. The prompts can change the meaning of the question, and a small, uneven sample can exaggerate differences. Consistency alone says nothing about whether an answer is right.</p>
 </section>
 <section id="data"><h2>Download data</h2>

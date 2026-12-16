@@ -7,7 +7,7 @@ This personal research project compares Anthropic, OpenAI and Google models thro
 2. **Introspection** asks a model to compare two of its own answers. This experimental stage requires `run --stage 2 --enable-stage2`.
 3. **Koans** will explore how models respond to paradox. This stage is planned.
 
-[Explore the report](https://mbaragiola.github.io/consistency-checker/) or open `docs/index.html` offline. The initial data are a small pilot.
+[Explore the report](https://mbaragiola.github.io/consistency-checker/) or open `docs/index.html` offline. The [results](RESULTS.md) cover 510 answers from ten models. Claude Fable 5.2 contributed 30 answers in a separate run using the unchanged round-3 scorer. The sample includes four Anthropic models and three each from Google and OpenAI. Each wording was repeated three times per Anthropic and Google model and ten times per OpenAI model.
 
 ## Run an experiment
 
