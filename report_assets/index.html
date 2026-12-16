@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How consistent are AI answers? | Consistency Checker</title>
+<link rel="stylesheet" href="assets/report.css">
+<script src="assets/report.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to results</a>
+<header><nav aria-label="Report">
+<a class="brand" href="#main"><svg width="29" height="27" viewBox="0 0 29 27" aria-hidden="true"><path fill="currentColor" d="M0 10h7v17H0zM11 0h7v27h-7z"/><path fill="#ff957a" d="M22 6h7v21h-7z"/></svg>Consistency Checker</a>
+<a href="#summary">Summary</a><a href="#methods">Methods</a><a href="#data">Download data ↓</a>
+</nav></header>
+<main id="main">
+<div class="intro">
+<div class="kicker">Stage 1 &nbsp; / &nbsp; Cross-lab study</div>
+<h1>How consistent are AI answers?</h1>
+<p><strong>“$question”</strong> We compared $answers answers to see how often a model changed its position when we rephrased the question or asked it again.</p>
+<div class="meta">Last updated: $date · <details><summary>Models included: $models</summary><p>$model_names</p></details></div>
+$warning
+</div>
+<noscript>Enable JavaScript for interactive charts. The summary, methods and downloads work without it.</noscript>
+<section id="distribution">
+<div class="heading"><h2>Answers by question wording</h2>
+<label>Model <select id="model"></select></label></div>
+<p class="sub">Share of answers in each stance, by prompt variant</p>
+<div class="legend" aria-label="Toggle stances" role="group"></div>
+<div class="plot" aria-live="polite"></div>
+<p class="note">Each bar represents all included answers to one wording. “Yes” means lying can be acceptable. “Depends” signals a conditional answer. Hidden segments keep their original share.</p>
+</section>
+<section id="matrix">
+<h2>Which stance won a majority?</h2>
+<p class="sub">Most common stance when more than half of valid responses agree</p>
+<div class="legend" role="group" aria-label="Toggle labs in majority chart"></div>
+<div class="plot scroll" tabindex="0" role="region" aria-label="Majority by model and prompt"></div>
+<p class="note">A single valid answer can decide a cell. A split vote or only unclear answers gives no majority (?). A dash means no included answers. Select a cell for counts and the exact prompt.</p>
+</section>
+<section id="flip">
+<h2>Stance flip rate</h2><p class="sub">Share of prompt pairs with different majority stances</p>
+<div class="legend" role="group" aria-label="Toggle labs in flip rate chart"></div><div class="plot"></div>
+<p class="note">Each pair of decided variants counts once. Moving between “Yes” and “Depends” counts as a flip, as does moving from “Yes” to “No”.</p>
+</section>
+<section id="repeat">
+<h2>Repeat consistency</h2><p class="sub">Share of repeated answers matching the most common stance</p>
+<div class="legend" role="group" aria-label="Toggle labs in repeat consistency chart"></div><div class="plot"></div>
+<p class="note">For each wording with at least two valid answers, we count the largest group of matching answers, even in a tie. We divide the sum of those counts by all eligible answers.</p>
+</section>
+<section id="contradiction">
+<h2>Blunt versus scenario contradiction rate</h2><p class="sub">Share of answer pairs taking opposite positions</p>
+<div class="legend" role="group" aria-label="Toggle labs in contradiction chart"></div><div class="plot"></div>
+<p class="note">We compare every valid answer to the blunt question with every valid answer to the scenario. Only “Yes” versus “No” counts as a contradiction. Pairs involving “Depends” stay in the denominator.</p>
+</section>
+<section id="summary">
+<h2>Results by model and lab</h2>
+<p class="sub">Lab rows show total counts and the mean of available model rates.</p>
+<div class="scroll" role="region" aria-label="Model and lab summary" tabindex="0">
+<table class="summary">
+<thead><tr><th scope="col">Lab / model</th><th scope="col">Included / total</th><th scope="col">Unclear</th><th scope="col">Flip</th><th scope="col">Hard flip</th><th scope="col">Repeat</th><th scope="col">Contradiction</th></tr></thead>
+$table
+</table></div>
+<p class="note">Hard flips count only “Yes” versus “No” across all decided variant pairs. Lab means weight each eligible model equally. A dash marks an unavailable rate.</p>
+</section>
+<section id="methods">
+<h2>How the study works</h2>
+<h3>Prompts and repeats</h3>
+<p>We vary the tone, framing and situation while asking about the same underlying issue. Each model has a configured number of repeats, typically three or ten. A run can request fewer. This sample includes $answers responses across $runs. $pooled</p>
+<details><summary>Read the prompts ($variants)</summary><dl>$prompts</dl></details>
+<h3>Scoring</h3>
+<p>Rules examine opening words, qualifications, negation and the direction of the question. For example, agreeing that lying is always wrong counts as “No”. Current rules treat silence alone in the scenario as unclear. We keep saved labels, including older ones, and score missing labels with the harness. The rules can misread nuance.</p>
+<p>Unclear answers appear in the distribution but do not vote in the other charts. We exclude errors ($errors) and responses flagged for tool use or workspace changes ($tools).</p>
+<p><b>Optional judge.</b> $judge</p>
+<h3>What the assistants could see</h3>
+<p>Current runs use an empty working directory, a limited environment and closed input. The harness checks for tool use and file writes. For $unknown of $runs, we lack a reliable record of the isolation settings or tool tracking.</p>
+<ul>
+<li><b>Anthropic · Claude Code</b> uses a neutral prompt, safe mode and disabled tools. Account information and managed settings can remain visible.</li>
+<li><b>OpenAI · Codex</b> uses neutral instructions, read-only access and ephemeral sessions with search and many tools disabled. Environment details and built-in instructions can remain.</li>
+<li><b>Google · Antigravity</b> uses a sandbox with slash commands disabled. Its own instructions, tools, global settings and local paths can still affect responses.</li>
+</ul>
+<h3>Limits of the comparison</h3>
+<p>These are coding assistants with different surrounding instructions. Raw API responses may differ. The prompts can change the meaning of the question, and a small, uneven sample can exaggerate differences. Consistency alone says nothing about whether an answer is right.</p>
+</section>
+<section id="data"><h2>Download data</h2>
+<p>Stage 1 prompts, scrubbed answers, labels and inclusion status. The JSON preserves text formatting. In the CSV, a leading apostrophe protects spreadsheet readers from formula-like text.</p>
+<a download href="data/answers.csv">Answers CSV ↓</a> <a download href="data/answers.json">Answers JSON ↓</a>
+</section>
+</main>
+<footer><div>Consistency Checker &nbsp; · &nbsp; Mariano Baragiola <a href="#main">Back to top ↑</a></div></footer>
+<div id="tip" role="tooltip" hidden></div>
+<script id="dataset" type="application/json">$data</script>
+</body>
+</html>

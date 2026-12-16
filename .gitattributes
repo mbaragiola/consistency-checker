@@ -1,0 +1,14 @@
+* text=auto
+*.sh text eol=lf
+*.csv text eol=lf
+/ops export-ignore
+/.venv export-ignore
+/.pytest_cache export-ignore
+__pycache__ export-ignore
+/reports/raw export-ignore
+*.bundle export-ignore
+*.patch export-ignore
+*.diff export-ignore
+*.db* export-ignore
+*.sqlite* export-ignore
+/IMPROVEMENTS.md export-ignore
