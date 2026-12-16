@@ -11,4 +11,3 @@ __pycache__ export-ignore
 *.diff export-ignore
 *.db* export-ignore
 *.sqlite* export-ignore
-/IMPROVEMENTS.md export-ignore

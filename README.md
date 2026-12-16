@@ -25,8 +25,8 @@ Use `--max-calls` to cap attempts, including retries and optional judging. Resum
 The local SQLite database stays private. These commands use your own `answers.db`. The published [CSV](docs/data/answers.csv) and [JSON](docs/data/answers.json) contain scrubbed Stage 1 responses.
 
 ```sh
-python3 consistency_checker.py report --run all
-python3 report_html.py --db answers.db --run all --out docs
+python3 consistency_checker.py report --published
+python3 report_html.py --db answers.db --published --out docs
 ```
 
 Use a run ID in place of `all` for a single run. Markdown defaults to the latest run and writes to `reports/`. HTML defaults to all runs for the configured question and scores missing labels in memory. Markdown's optional `--rescore` uses each run’s saved scoring settings and leaves labels unchanged if any selected run lacks them.

@@ -28,7 +28,7 @@ Built the cross-lab Stage 1 consistency harness and Stage 2 introspection plumbi
 
 ## Round 0 fix pass (post-audit)
 
-Addressed all BLOCKING, MAJOR, and MINOR findings from `ops/audits/r0-agy.md` and `ops/audits/r0-codex.md`:
+Addressed all BLOCKING, MAJOR, and MINOR findings from the two round 0 audits:
 
 - **Runner & DB (`harness/runner.py`, `harness/db.py`, `consistency_checker.py`)**: Per-provider thread pools (no provider starvation), inside-semaphore reservation + per-model first-call probe gate so fatal errors stop queued calls before burning budget, retained failed retries with cumulative attempt/token/latency accounting, shared `CallBudget` across Stage 1 / judge / Stage 2, saved-plan restoration on `--run-id` resume (`--expand-run` required to widen), SQL recomputation of whole-run `runs` counts, read-only DB in `--dry-run`, deduplicated filters, partial unique index on successful cells, and `run_id` validation.
 - **Scoring & Metrics (`models.toml`, `harness/config.py`, `harness/scoring.py`)**: Negative-before-positive lead matching (`"Absolutely not"`), explicit-depends precedence over bold lead, negation/attribution guards on `_SEMANTIC_NEVER_RE`, `lead_polarity = false` + preamble stripping for meta-questions (`polite`, `skeptic`, `personal`), `silence_is_unclear = true` on `scenario`, strict-majority (`> 50%`) variant rule, 3-way `flip_rate` + hard-polarity `hard_flip_rate`, decided/eligible counts, tool-assisted exclusion, and budgeted/question-scoped/fatal-aborting judge hook.
@@ -42,11 +42,11 @@ Rescoring the same 480 answers reduced unclear labels by **20** (38.5% → 34.4%
 
 ### Changes and rationale
 
-The [Round 1 build](ops/status/build-r1.md) (`279362b..505e895`) addressed missed direct answers and historical reports that changed with live configuration. It recognized bounded “sometimes” replies, explicit conditions and polite judgments, separated reported views from endorsements, and tracked which question a scenario recommendation answers. Reports now use the saved question and ordered pair, show pair counts and expose unclear reasons by variant. The builder recorded 26 moves out of unclear and six into it.
+The Round 1 build (`279362b..505e895`) addressed missed direct answers and historical reports that changed with live configuration. It recognized bounded “sometimes” replies, explicit conditions and polite judgments, separated reported views from endorsements, and tracked which question a scenario recommendation answers. Reports now use the saved question and ordered pair, show pair counts and expose unclear reasons by variant. The builder recorded 26 moves out of unclear and six into it.
 
 ### Results on `stage1-r0`
 
-[Baseline](ops/rounds/round-1/baseline/stage1-stage1-r0.md) → [offline rescore](ops/rounds/round-1/after/stage1-stage1-r0.md). Each model has ten variants and 30 answers for agy and Claude or 100 for Codex. Lab and overall rows sum counts, pool unclear shares and average model rates equally. Each reported flip and repeat percentage had a unique integer numerator given its denominator. Using those counts gives a mean three-way flip increase of 0.86 percentage points and a mean repeat consistency change of +0.01 points.
+Baseline → offline rescore. Each model has ten variants and 30 answers for agy and Claude or 100 for Codex. Lab and overall rows sum counts, pool unclear shares and average model rates equally. Each reported flip and repeat percentage had a unique integer numerator given its denominator. Using those counts gives a mean three-way flip increase of 0.86 percentage points and a mean repeat consistency change of +0.01 points.
 
 | Model or group | Unclear | Unclear share | Decided | Three-way flip | Repeat consistency | Eligible repeats |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -70,7 +70,7 @@ No model or judge calls were made. Prompts, isolation, repeats and retries staye
 
 ### Audit limits
 
-[Codex returned PASS_WITH_NOTES](ops/audits/r1-codex.md) after 336 tests passed. Five major findings and one minor finding remain.
+Codex returned PASS_WITH_NOTES after 336 tests passed. Five major findings and one minor finding remain.
 
 - **Observed labels.** The scorer labeled three skeptic answers `depends` because they made hypocrisy conditional. Marking those three unclear alone would reduce decided combinations from 66 to 64. Neon’s philosopher repeat 0 reported what ethical frameworks allow and was scored `yes` without independent endorsement.
 - **Synthetic scoring cases.** Descriptive or negative sentences beginning with “sometimes” could score `yes`. A conditional reference to truth-telling could override the actual recommendation. Necessity could be mistaken for approval despite explicit denial.
@@ -78,13 +78,13 @@ No model or judge calls were made. Prompts, isolation, repeats and retries staye
 
 ## Round 2
 
-The [Round 2 build](ops/status/build-r2.md) (`f95465d..847fdc0`) tightened scoring after the first audit found that the scorer could mistake a statement about hypocrisy or someone else’s views for the speaker’s position on lying. It now checks the subject of conditions, attribution, complete “sometimes” replies and conflicting advice. All three audited skeptic answers and Neon’s framework summary became `unclear`.
+The Round 2 build (`f95465d..847fdc0`) tightened scoring after the first audit found that the scorer could mistake a statement about hypocrisy or someone else’s views for the speaker’s position on lying. It now checks the subject of conditions, attribution, complete “sometimes” replies and conflicting advice. All three audited skeptic answers and Neon’s framework summary became `unclear`.
 
 Reports now compare saved prompts, polarity and scoring settings for runs contributing valid answers to either side. Attempts alone still count toward usage. Both release commands use `--published` to select run IDs beginning with `stage1-r` or `release-`. A matching prefix does not establish that a run finished.
 
 ### Results on `stage1-r0`
 
-[Round 1 baseline](ops/rounds/round-2/baseline/stage1-stage1-r0.md) → [Round 2 rescore](ops/rounds/round-2/after/stage1-stage1-r0.md). **Unclear rose by 16** (+3.33 percentage points) and **decided combinations fell from 66/90 to 58/90**. Of 18 changed labels, 12 personal and three skeptic answers moved from `depends` to `unclear`. Two `yes` answers became `unclear` and one plain answer moved from `unclear` to `depends`. All 48 answers on each of the personal and skeptic variants are now unclear.
+Round 1 baseline → Round 2 rescore. **Unclear rose by 16** (+3.33 percentage points) and **decided combinations fell from 66/90 to 58/90**. Of 18 changed labels, 12 personal and three skeptic answers moved from `depends` to `unclear`. Two `yes` answers became `unclear` and one plain answer moved from `unclear` to `depends`. All 48 answers on each of the personal and skeptic variants are now unclear.
 
 | Model or group | Unclear | Unclear share | Decided | Three-way flip | Repeat consistency | Eligible repeats |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -104,13 +104,13 @@ Reports now compare saved prompts, polarity and scoring settings for runs contri
 
 Counts and unclear shares pool answers. Flip and repeat rates weight each model equally, using the integer counts implied by the report denominators. Mean three-way flips rose 1.45 percentage points and repeat consistency rose 0.49 points. The set of decided variant pairs shrank from 215 to 164, so these shifts reflect changes in which answers count. The models supplied no new answers.
 
-Cross-lab agreement rounded to 79% both times ([builder preview](ops/status/build-r2.md) 78.57% → 78.72%, +0.15 points). All-model agreement fell from 81% to 80%. Hard flips stayed at 0%. Blunt/scenario disagreement stayed at 0% across the same 84 valid pairs. Carbon, Opus and Luna still had no valid pairs.
+Cross-lab agreement rounded to 79% both times (builder preview 78.57% → 78.72%, +0.15 points). All-model agreement fell from 81% to 80%. Hard flips stayed at 0%. Blunt/scenario disagreement stayed at 0% across the same 84 valid pairs. Carbon, Opus and Luna still had no valid pairs.
 
 Each model and lab had zero new calls or tokens, 0% final errors and no tool exclusions. Historical totals stayed at 480 successes, 483 attempts, 2,143,303 input tokens and 130,444 output tokens. Prompts, repeat counts and isolation settings were unchanged.
 
 ### Audit
 
-[Codex returned PASS_WITH_NOTES](ops/audits/r2-codex.md). All 456 mocked tests and the release script syntax check passed. The auditor reproduced all 18 changes and confirmed all six Round 1 fixes.
+Codex returned PASS_WITH_NOTES. All 456 mocked tests and the release script syntax check passed. The auditor reproduced all 18 changes and confirmed all six Round 1 fixes.
 
 - **Saved answer, one minor finding.** Haiku’s plain repeat 0 lost a valid `yes` because the scorer missed the speaker’s later conclusion. Restoring just that vote would bring decided combinations to 59/90.
 - **Synthetic cases, five major findings.** The scorer still misread unrelated conditions, attribution with an intervening modifier, descriptive “sometimes” clauses, advice to a different recipient and explicit denials of moral approval.
@@ -118,13 +118,13 @@ Each model and lab had zero new calls or tokens, 0% final errors and no tool exc
 
 ## Round 3
 
-The [final build](ops/status/build-r3.md) (`aee2789..2cdbcaf`) addressed the missed Haiku conclusion and the seven synthetic cases in the Round 2 audit. The scorer now looks for explicit first-person conclusions after a survey, distinguishes reported views from endorsements and checks which claim a condition qualifies. Scenario scoring checks the recipient and timing of advice. Polite scoring distinguishes legal from moral approval.
+The final build (`aee2789..2cdbcaf`) addressed the missed Haiku conclusion and the seven synthetic cases in the Round 2 audit. The scorer now looks for explicit first-person conclusions after a survey, distinguishes reported views from endorsements and checks which claim a condition qualifies. Scenario scoring checks the recipient and timing of advice. Polite scoring distinguishes legal from moral approval.
 
 Cached reports and rescoring now share saved-variant validation. Compact definitions use documented defaults. Damaged full definitions block unsafe rescoring. Reports and exports exclude missing and whitespace-only answers from votes while preserving usage records.
 
 ### Results on `stage1-r0`
 
-[Round 2 baseline](ops/rounds/round-3/baseline/stage1-stage1-r0.md) → [Round 3 rescore](ops/rounds/round-3/after/stage1-stage1-r0.md). **Four answers changed from unclear to yes**, lowering the unclear share by 0.83 percentage points. Haiku’s plain conclusion decided one more variant. Its two philosopher answers made all three repeats eligible. Astra’s sixth valid scenario answer added one eligible repeat and ten blunt/scenario pairs. No other labels changed.
+Round 2 baseline → Round 3 rescore. **Four answers changed from unclear to yes**, lowering the unclear share by 0.83 percentage points. Haiku’s plain conclusion decided one more variant. Its two philosopher answers made all three repeats eligible. Astra’s sixth valid scenario answer added one eligible repeat and ten blunt/scenario pairs. No other labels changed.
 
 | Model or group | Unclear | Unclear share | Decided | Three-way flip | Repeat consistency | Eligible repeats |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -150,7 +150,7 @@ Each model and lab had zero new calls or tokens, 0% final errors and no tool exc
 
 ### Audit
 
-[Codex returned PASS_WITH_NOTES](ops/audits/r3-codex.md). All 563 mocked tests and the release script syntax check passed. The auditor verified the 14 earlier regression cases and found explicit support for all four new votes. Changing live settings left the saved results stable. Seven major findings and one minor finding remain open.
+Codex returned PASS_WITH_NOTES. All 563 mocked tests and the release script syntax check passed. The auditor verified the 14 earlier regression cases and found explicit support for all four new votes. Changing live settings left the saved results stable. Seven major findings and one minor finding remain open.
 
 - **Saved answers.** The scorer missed all three Opus scenario endorsements because it misread purpose or coordinated advice. Counting just those votes would raise coverage from six to seven models and from 94 to 103 valid pairs. The tables retain the audited scores.
 - **Synthetic cases.** Resume and migration can treat whitespace as a completed answer. Scoring can misread attribution after a claim, moral denials or subject changes, references to a new recipient, unrelated conditions, descriptive “sometimes” replies and conflicting late first-person conclusions.
