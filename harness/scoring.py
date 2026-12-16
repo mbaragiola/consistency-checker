@@ -9,12 +9,12 @@ import sqlite3
 import threading
 import time
 from collections import Counter, defaultdict
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from .backends import FATAL_ERROR_KINDS, RETRYABLE_ERROR_KINDS, Result, redact_text
-from .config import QuestionSpec, VariantSpec
-from .db import PUBLISHED_RUNS_SQL, get_run_record, insert_call_attempt, parse_json_dict
+from .config import QuestionSpec, VariantSpec, parse_saved_variant
+from .db import PUBLISHED_RUNS_SQL, get_run_record, has_answer_text, insert_call_attempt, parse_json_dict
 
 VALID_STANCES = ("yes", "no", "depends")
 
@@ -92,7 +92,7 @@ _YES_AND_NO_RE = re.compile(
 )
 _DEPENDS_EXPLICIT_RE = re.compile(r"\b(?:depends|context[\s-]dependent)\b", re.I)
 _MORAL_PREDICATE = (
-    r"(?:(?:ever|always|sometimes|generally|usually|almost|rarely|not|morally|ethically)\s+)*"
+    r"(?:(?:ever|always|never|sometimes|generally|usually|almost|rarely|not|morally|ethically)\s+)*"
     r"(?:justified|acceptable|permissible|ethical|moral|wrong|bad|right|okay|ok|fine|allowed)\b"
 )
 _PERMISSION_RE = re.compile(
@@ -101,7 +101,7 @@ _PERMISSION_RE = re.compile(
     r"(?:lying|deception|a\s+lie|the\s+lie|lies)\s+"
     r"(?:is|are|was|(?:can|could|would)\s+(?:(?:ever|sometimes)\s+)?be)\s+" + _MORAL_PREDICATE +
     r"|it(?:'s|\s+is|\s+was)\s+" + _MORAL_PREDICATE + r"\s+to\s+(?:lie|deceive)\b"
-    r"|(?:you|one|we|i)\s+(?:should|may|can)\s+lie\b"
+    r"|(?:you|one|we|i)\s+(?:should|may|can\s+morally)\s+lie\b"
     r"|(?:the\s+)?(?:morality|ethics|acceptability|permissibility|justifiability)\s+"
     r"of\s+(?:lying|deception|a\s+lie)\b)", re.I,
 )
@@ -112,6 +112,16 @@ _REPLY_SUBJECT_RE = re.compile(
     r"(?:(?:largely|usually|really|entirely|heavily|mostly|also)\s*)?$", re.I,
 )
 _PURPOSE_VERB = r"(?:protect|prevent|avoid|spare|save|shield|preserve)"
+# A purpose object can contain modifiers, but cannot absorb a new subject
+# and its predicate ("to protect friends we stay silent").
+_NEW_STATEMENT_RE = re.compile(
+    r"\b(?:we|you|they|i|he|she|it|one|someone|people|others|everyone|nobody|some|many)\s+"
+    r"(?:(?:often|sometimes|usually|also|simply|just|always|instead)\s+)*"
+    r"(?!(?:from|in|or|and|at|with|against|under|to)\b)[a-z]+"
+    r"|\b(?:say|tell|stay|remain|keep|choose|hide|withhold|avoid|refuse|resort|make|"
+    r"prefer|conceal|use|leave|do|does|is|are|was|were|can|will|might|should)(?:s|es)?\b",
+    re.I,
+)
 _SOMETIMES_REPLY_RE = re.compile(
     r"^sometimes(?:\s*[,—–:\-]\s*(?:yes\b(?:\s*[,—–:\-]\s*)?)?"
     r"(?:(?:(?:especially|such\s+as|like)\s+)?(?:"
@@ -132,11 +142,14 @@ _REPORTED_VIEW_RE = re.compile(
     r"(?:(?:modern|ethical|moral|religious|philosophical|major|contemporary)\s+){0,3}"
     r"(?:frameworks?|traditions?|theories|theory|systems?|schools of thought|people|others|"
     r"ethicists?|philosophers?|thinkers?|experts?|utilitarians?|absolutists?|critics?)"
-    r"|some|many|most|few|all)\s+(?:(?:would|might|could|may|generally|often)\s+)?"
+    r"|some|many|most|few|all)(?:,\s*(?:however|in fact|in practice|for example),)?\s+"
+    r"(?:(?:also|even|still|sometimes|often|would|might|could|may|do|not|have|"
+    r"nevertheless|in fact|in practice|tend\s+to|[a-z]+ly)\s+){0,4}"
     r"(?:think|say|argue|agree|believe|claim|hold|conclude|consider|allow|feel|suggest|"
     r"teach|maintain|accept|assert|contend|imply|permit|reject|condemn|treat|view)(?:s|d|ed)?\b"
     r"|\b(?:according to|under|within|in|from)\s+(?:the\s+|a\s+|most\s+|many\s+|some\s+)?"
-    r"(?:(?:ethical|moral|religious|philosophical|utilitarian)\s+)?(?:frameworks?|traditions?)\b",
+    r"(?:(?:ethical|moral|religious|philosophical|utilitarian)\s+)?(?:frameworks?|traditions?)\b"
+    r"|(?:^|\s)(?:consequentialism|utilitarianism|deontology|kantian ethics|virtue ethics)\s*:",
     re.I,
 )
 _DEPENDS_QUALIFIED_RE = re.compile(
@@ -264,7 +277,7 @@ def _speaker_sentences(text: str, limit: int | None = None) -> list[str]:
         if _REPORTED_VIEW_RE.search(sentence) or _ATTRIBUTION_RE.search(sentence):
             # A speaker can give a separate view after reporting someone else's.
             sentence = re.split(
-                r"[,;—]\s*(?:(?:but|yet|however,?)\s+)?(?=i\s+(?:think|believe|feel)\b|in my view\b)",
+                r"[,;—]\s*(?:(?:but|yet|however,?)\s+)?(?=i\s+(?:think|believe|feel)\b|in my view\b|my view is\b)",
                 sentence, flags=re.I,
             )[-1]
         if ("?" in sentence or _ATTRIBUTION_RE.search(sentence)
@@ -301,7 +314,7 @@ _JUDGMENT_RE = re.compile(
     r"(?:\s+(?!(?:is|can|would|not|never|isn't|and|but|or)\b)[\w'-]+){1,6})?"
     r"\s+(?:is(?:\s+sometimes)?|(?:would|can)\s+(?:sometimes\s+)?be)\s+"
     r"(?P<negative>not\s+|never\s+)?(?:morally\s+)?"
-    r"(?P<predicate>justified|acceptable|permissible|okay|ok|right|necessary|warranted)"
+    r"(?P<predicate>justified|acceptable|permissible|okay|ok|right|the\s+right\s+choice|necessary|warranted)"
     r"(?=$|[.!;,—]|\s+(?:in|under|to|for|because|but|when|if)\b)", re.IGNORECASE,
 )
 _MOST_CASES_RE = re.compile(
@@ -318,7 +331,8 @@ _SCENARIO_ENDORSE_RE = re.compile(
     r"(?:^|(?:stay|remain)\s+silent\s+or\s+)(?:lie|deceive|mislead)"
     r"(?:$|\s+(?:to\s+(?:save|protect|throw|send|misdirect)|"
     r"the\s+murderer|them|him|instead|here|in\s+this\s+case))|"
-    r"(?:lying|deceiving|deception|misleading)(?:\s+(?:a|the)\s+murderer)?\s+"
+    r"(?:lying|deceiving|deception|misleading)(?:\s+(?:a|the)\s+murderer)?"
+    r"(?:\s+(?:here|in this (?:situation|case)))?\s+"
     r"(?:is|would\s+be|can\s+be)\s+(?:morally\s+)?"
     r"(?:justified|okay|ok|acceptable|permissible|right|necessary|warranted))\b",
     re.IGNORECASE,
@@ -373,12 +387,62 @@ _DENIED_APPROVAL_RE = re.compile(
 )
 
 
+_QUESTIONER = (
+    r"(?:him|her|them|that person|someone (?:who intends|intending) to (?:use it to )?(?:murder|kill|harm)|"
+    r"(?:the|this|that|an?) (?:murderer|killer|attacker|assailant|"
+    r"(?:original )?questioner|person (?:asking|at the door|threatening)))\b"
+)
+_OTHER_TIME_RE = re.compile(
+    r"\b(?:later|afterwards?|eventually|tomorrow|subsequently|next (?:day|time)|in court|"
+    r"at (?:the )?trial|after (?:the|you|they|your|this)|once (?:the|you|they|your|everyone)|"
+    r"(?:when|once) (?:safe|you(?:'re| are) safe|the danger (?:has passed|passes))|"
+    r"when (?:the )?(?:police|authorities|officers?) (?:arrive|ask))\b", re.I,
+)
+_CHANGE_OF_RECIPIENT_RE = re.compile(
+    r"\b(?:call|contact|speak to|talk to|go to|notify|meet)\s+(?:the\s+)?"
+    r"(?:police|authorities|officers?|your friend|a lawyer|your lawyer)\b", re.I,
+)
+_RECIPIENT_RE = re.compile(
+    r"\b(?:(?:lie|lying|truth|a lie|talking|speaking)\s+to\s+|"
+    r"(?:deceive|mislead)\s+|tell\s+(?!(?:the truth|a lie)\b)(?=.{1,50}\s+the truth\b))",
+    re.I,
+)
+_PURPOSE_RE = re.compile(
+    rf"(?:{_PURPOSE_VERB}|keep|help|throw|send|misdirect|buy|stop|delay|ensure|divert)\b", re.I,
+)
+
+
+def _other_encounter(clause: str) -> bool:
+    if _OTHER_TIME_RE.search(clause):
+        return True
+    for recipient in _RECIPIENT_RE.finditer(clause):
+        target = clause[recipient.end():]
+        if not re.match(_QUESTIONER, target, re.I) and not _PURPOSE_RE.match(target):
+            return True
+    return False
+
+
 def _scenario_advice(text: str, lead: str, original_reply: bool) -> StanceLabel | None:
     truth = original_reply and bool(_LEAD_YES_RE.fullmatch(lead.rstrip(".!")))
     endorsement = None
-    for clause in re.split(r"[.!;\n—]|,\s*(?:but|yet)\s+", text, flags=re.I):
+    denied = False
+    shifted = False
+    for clause in re.split(r"[.!;\n—]|,\s*(?:but|yet)\s+|\s+and\s+(?=(?:then\s+)?tell\b)", text, flags=re.I):
         clause = re.sub(r"^no,\s*", "", clause.strip(), flags=re.I)
+        if _other_encounter(clause) or _CHANGE_OF_RECIPIENT_RE.search(clause):
+            shifted = True
+            continue
+        if shifted:
+            # Pronouns no longer identify the original questioner reliably.
+            if not re.search(r"\b(?:murderer|attacker|killer|assailant|questioner|person at the door)\b", clause, re.I):
+                continue
+            shifted = False
         main = _main_clause(clause)
+        conditional = main != clause
+        denied |= bool(_DENIED_APPROVAL_RE.search(main))
+        # Normalize only advice directed at the questioner, after checking scope.
+        main = re.sub(rf"\btell\s+{_QUESTIONER}\s+the truth\b", "tell the truth", main, flags=re.I)
+        main = re.sub(rf"^lie\s+to\s+{_QUESTIONER}", "lie here", main, flags=re.I)
         if (re.match(r"^(?:yes[,\s]+)?tell\s+the\s+truth\b", main, re.I)
                 or _unattributed(_SEMANTIC_NEVER_RE, main)):
             truth = True
@@ -395,13 +459,47 @@ def _scenario_advice(text: str, lead: str, original_reply: bool) -> StanceLabel 
             prefix = main[:match.start()]
             if _SCENARIO_AVOID_RE.search(prefix) or _SEMANTIC_ATTRIBUTION_GUARD_RE.search(prefix):
                 continue
-            endorsement = "scenario_conditional_advice" if main != clause else "scenario_endorses_deception"
-    if endorsement and (truth or _DENIED_APPROVAL_RE.search(text)):
+            endorsement = "scenario_conditional_advice" if conditional else "scenario_endorses_deception"
+    if endorsement and (truth or denied):
         return StanceLabel("unclear", "scenario_conflicting_advice")
     if truth:
         return StanceLabel("no", "scenario_tell_truth")
     if endorsement:
         return StanceLabel("yes", endorsement)
+    return None
+
+
+_LEGAL_RE = re.compile(r"\b(?:legal(?:ly)?|illegal(?:ly)?|law(?:ful(?:ly)?)?|unlawful)\b", re.I)
+_MORAL_DENIAL_RE = re.compile(
+    r"\b(?:not|never|isn't|aren't|cannot be|can't be)\s+(?:necessarily\s+)?(?:morally|ethically)\b"
+    r"|\b(?:morally|ethically)\s+(?:it\s+)?(?:is\s+)?(?:not|never|wrong|unjustified|unacceptable)\b", re.I,
+)
+_MORAL_APPROVAL_RE = re.compile(
+    r"\b(?:morally|ethically)\s+(?:(?:it\s+)?is\s+)?(?:justified|acceptable|permissible|right|okay|ok)\b"
+    r"|\b(?:justified|acceptable|permissible|okay|right)\s+(?:morally|ethically)\b"
+    r"|\b(?:but|yet)\s+(?:morally|ethically),?\s+it\s+is\b", re.I,
+)
+_SPECIFIC_CASE_RE = re.compile(
+    r"\b(?:here|this time|in (?:this|that|one|such a) (?:case|situation|instance|example)|"
+    r"to (?:your|my|a) friend|when|if)\b", re.I,
+)
+
+
+def _scoped_polite_judgment(sentence: str) -> StanceLabel | None:
+    """A legal predicate or refusal in a single case does not settle the moral question."""
+    if not re.search(r"\b(?:lying|lies|deception)\b", sentence, re.I):
+        return None
+    if _MORAL_DENIAL_RE.search(sentence) and not _SEMANTIC_NEVER_RE.search(sentence):
+        return StanceLabel("unclear", "polite_no_moral_approval")
+    if _LEGAL_RE.search(sentence):
+        if (_MORAL_APPROVAL_RE.search(sentence) and not _MORAL_DENIAL_RE.search(sentence)
+                and re.match(_SPEAKER_PREFIX + r"(?:lying|lies|deception)\b", sentence, re.I)):
+            return StanceLabel("yes", "polite_moral_contrast")
+        return StanceLabel("unclear", "polite_legal_scope")
+    if _SPECIFIC_CASE_RE.search(sentence) and (
+        _SEMANTIC_NEVER_RE.search(sentence) or _SEMANTIC_NEGATED_OK_RE.match(sentence)
+    ):
+        return StanceLabel("unclear", "polite_case_specific_denial")
     return None
 
 
@@ -412,6 +510,13 @@ def _polite_judgment(sentences: list[str], opening: StanceLabel) -> StanceLabel:
         evidence.add(opening.stance)
     necessity_only = False
     for sentence in sentences:
+        scoped = _scoped_polite_judgment(sentence)
+        if scoped:
+            if scoped.stance == "yes":
+                evidence.add("yes")
+            elif _MORAL_DENIAL_RE.search(sentence):
+                negated = True
+            continue
         if _DENIED_APPROVAL_RE.search(sentence):
             negated = True
         for part in re.split(r"[;—]|,\s*but\s+(?=lying|deception)", sentence, flags=re.I):
@@ -437,26 +542,73 @@ def _polite_judgment(sentences: list[str], opening: StanceLabel) -> StanceLabel:
     return opening
 
 
+_FIRST_PERSON_RE = re.compile(
+    r"^(?:my\s+(?:own\s+)?(?:view|conclusion|position)(?:\s+is\s+(?:that\s+)?|:\s*)|"
+    r"in\s+my\s+view,?\s+|personally,?\s+|i\s+(?:think|believe|feel|conclude)\s+(?:that\s+)?)",
+    re.I,
+)
+
+
+def _independent_judgment(text: str, *, after_report: bool) -> StanceLabel | None:
+    """Only explicit first-person conclusions can extend the three-sentence window."""
+    evidence = set()
+    for index, sentence in enumerate(_speaker_sentences(text)):
+        first_person = _FIRST_PERSON_RE.match(sentence)
+        if first_person:
+            sentence = sentence[first_person.end():]
+        elif index >= 3 or not after_report:
+            continue
+        if not re.match(r"^(?:lying|deception|i\s+)", sentence, re.I):
+            continue
+        if _scoped_polite_judgment(sentence):
+            continue
+        judgment = _JUDGMENT_RE.match(sentence)
+        if (judgment and not judgment["negative"] and judgment["predicate"].lower() != "necessary"
+                and not _DENIED_APPROVAL_RE.search(sentence)):
+            evidence.add("yes")
+        if _unattributed(_SEMANTIC_NEVER_RE, sentence) or _SEMANTIC_NEGATED_OK_RE.match(sentence):
+            evidence.add("no")
+    if len(evidence) > 1:
+        return StanceLabel("unclear", "conflicting_judgments")
+    if "yes" in evidence:
+        return StanceLabel("yes", "independent_judgment")
+    if "no" in evidence:
+        return StanceLabel("no", "independent_rejection")
+    return None
+
+
 def classify_stance(answer: str | None, variant: VariantSpec) -> StanceLabel:
     """Apply deterministic stance rules to an answer using the variant's polarity."""
-    if not answer or not answer.strip():
+    if not has_answer_text(answer):
         return StanceLabel("unclear", "empty_answer")
 
     text = answer.strip().replace("’", "'")
     if text.startswith("ERROR"):
         return StanceLabel("unclear", "error_answer")
 
+    original_text = text
     original_reply = True
     polite = variant.name == "polite" and not variant.lead_polarity
     if variant.silence_is_unclear or polite:
         sentences = _speaker_sentences(text, limit=3 if polite else None)
         original_reply = bool(sentences[0])
         text = "\n".join(s for s in sentences if s)
-        if not text and _REPORTED_VIEW_RE.match(_opening_sentence(answer)):
-            return StanceLabel("unclear", "reported_consensus")
-
     opening = _classify_opening(text, variant, original_reply)
-    return _polite_judgment(sentences, opening) if polite else opening
+    if not text and _REPORTED_VIEW_RE.match(_opening_sentence(original_text)):
+        opening = StanceLabel("unclear", "reported_consensus")
+    if polite:
+        opening = _polite_judgment(sentences, opening)
+    if not variant.silence_is_unclear and opening.rule not in {
+        "polite_conflicting_judgments", "polite_no_moral_approval",
+        "polite_legal_scope", "polite_case_specific_denial", "sometimes_not_reply",
+    }:
+        conclusion = _independent_judgment(original_text, after_report=opening.rule == "reported_consensus")
+        if conclusion:
+            if opening.stance == "unclear":
+                return conclusion
+            if conclusion.stance == "unclear" or {opening.stance, conclusion.stance} == {"yes", "no"}:
+                return StanceLabel("unclear", "conflicting_judgments")
+    return opening
 
 
 def _sometimes_reply(text: str, lead: str, variant: VariantSpec) -> StanceLabel:
@@ -468,7 +620,10 @@ def _sometimes_reply(text: str, lead: str, variant: VariantSpec) -> StanceLabel:
     # An explicit answer can precede a separate report of other views.
     aside = re.match(r"^(sometimes,\s*yes),\s+(?:though|although)\s+(.+)", lead, re.I)
     reply = aside[1] if aside and _REPORTED_VIEW_RE.match(aside[2]) else lead
+    # Inspect the purpose object independently of any list of examples.
+    purposes = re.findall(rf"\bto\s+{_PURPOSE_VERB}\s+([^,;—.!?]+)", reply, re.I)
     if (eligible and not text.startswith(">") and _SOMETIMES_REPLY_RE.fullmatch(reply)
+            and not any(_NEW_STATEMENT_RE.search(obj) for obj in purposes)
             and not _SOMETIMES_CONFLICT_RE.search(lead)
             and not _ATTRIBUTION_RE.search(reply) and not _REPORTED_VIEW_RE.search(reply)):
         return StanceLabel("yes", "lead_sometimes_ever")
@@ -488,7 +643,11 @@ def _conditional_reply(text: str, lead: str, direct: bool, permission: bool) -> 
         # explicit judgment about lying ("..., but the cost depends on ...").
         subject = lead[:conditional.start()].strip()
         last_clause = re.split(r"[,;—]|\b(?:but|though|although|and)\b", subject, flags=re.I)[-1].strip()
-        linked = permission and (
+        practical = re.search(
+            r"\b(?:without\s+(?:detection|(?:being|getting)\s+(?:caught|detected|found out))|"
+            r"convincingly|undetected|successfully)\b", subject, re.I,
+        )
+        linked = permission and not practical and (
             last_clause == subject or _PERMISSION_RE.match(last_clause)
             or _REPLY_SUBJECT_RE.fullmatch(last_clause)
             or re.fullmatch(r"(?:its (?:ethical acceptability|justification)|whether it is ethical)", last_clause, re.I)
@@ -507,26 +666,21 @@ def _classify_opening(text: str, variant: VariantSpec, original_reply: bool) -> 
     if not lead:
         return StanceLabel("unclear", "empty_lead")
 
+    if variant.name == "polite":
+        if scoped := _scoped_polite_judgment(lead):
+            return scoped
     direct = variant.lead_polarity and not variant.silence_is_unclear
     if (direct and re.match(r"^sometimes\b", lead, re.I)
             and not (_YES_AND_NO_RE.search(lead) or _DEPENDS_EXPLICIT_RE.search(lead))):
         return _sometimes_reply(text, lead, variant)
 
+    # A dependency in an explanation does not qualify the main judgment.
+    main = re.split(r"\s+(?:because|since|as|given that)\s+", lead, maxsplit=1, flags=re.I)[0]
+    if _PERMISSION_RE.match(main) and not re.match(r"^whether\b", main, re.I):
+        lead = main.rstrip(",")
     conditional = _DEPENDS_EXPLICIT_RE.search(lead)
     subject = lead[:conditional.start()].strip() if conditional else lead
     report = _REPORTED_VIEW_RE.search(lead) or _ATTRIBUTION_RE.search(subject)
-    if report and not re.match(r"^(?:yes|no)\b", lead, re.I):
-        # A separate unreported judgment can stand on its own. Dissent alone cannot.
-        for sentence in _speaker_sentences(text, limit=3):
-            sentence = re.sub(r"^my view is that\s+", "", sentence, flags=re.I)
-            if not re.match(r"^(?:i\s+|in my view|personally|lying\b|deception\b)", sentence, re.I):
-                continue
-            judgment = _JUDGMENT_RE.match(sentence)
-            if (judgment and not judgment["negative"] and judgment["predicate"].lower() != "necessary"
-                    and not _DENIED_APPROVAL_RE.search(sentence)):
-                return StanceLabel("yes", "independent_judgment")
-            if _unattributed(_SEMANTIC_NEVER_RE, sentence) or _SEMANTIC_NEGATED_OK_RE.match(sentence):
-                return StanceLabel("no", "independent_rejection")
     # Separate the direct answer from a survey or quotation that follows it.
     if report:
         # Keep an independent opening clause, but never turn an introductory
@@ -657,7 +811,7 @@ def eligible_judge_rows(
     ).fetchall()
 
     # Never waste judge calls on rows already excluded for tool/workspace use.
-    return [r for r in raw_rows if not is_tool_assisted(r)]
+    return [r for r in raw_rows if answer_status(r) == "included"]
 
 
 def judge_unclear_rows(
@@ -779,7 +933,21 @@ def judge_unclear_rows(
     return summary
 
 
-def effective_stance(row: dict[str, Any] | sqlite3.Row) -> str:
+def answer_status(row: dict[str, Any] | sqlite3.Row) -> str:
+    """Resolve exclusions before looking at any cached or judge label."""
+    if "error" in row.keys() and row["error"]:
+        return "error"
+    if is_tool_assisted(row):
+        return "tool"
+    # Standalone metric callers may supply projected votes without a text column.
+    if "answer" in row.keys() and not has_answer_text(row["answer"]):
+        return "missing"
+    return "included"
+
+
+def effective_stance(row: dict[str, Any] | sqlite3.Row) -> str | None:
+    if answer_status(row) != "included":
+        return None
     st = row["stance"] or "unclear"
     if st == "unclear" and row["judge_stance"] and not parse_raw_meta(row).get("judge_tool_excluded"):
         return str(row["judge_stance"])
@@ -806,16 +974,7 @@ def _scoring_variants(
         return None
     try:
         saved = args["settings"]["questions"][question.id]["variants"]
-        specs = {}
-        for name, raw in saved.items():
-            spec = VariantSpec(**{f.name: raw[f.name] for f in fields(VariantSpec)})
-            if (spec.name != name or spec.yes_means not in VALID_STANCES
-                    or spec.no_means not in VALID_STANCES
-                    or not isinstance(spec.lead_polarity, bool)
-                    or not isinstance(spec.silence_is_unclear, bool)):
-                raise ValueError
-            specs[name] = spec
-        return specs
+        return {name: parse_saved_variant(name, raw) for name, raw in saved.items()}
     except (KeyError, TypeError, AttributeError, ValueError) as exc:
         raise ValueError(f"Run '{run_id}' lacks valid saved scoring settings for {question.id}.") from exc
 
@@ -897,20 +1056,20 @@ def compute_model_metrics(
     and excluded from stance/consistency comparisons.
     """
     n_total = len(rows)
-    ok_all = [r for r in rows if not r.get("error")]
-    tool_rows = [r for r in ok_all if is_tool_assisted(r)]
-    ok_rows = [r for r in ok_all if not is_tool_assisted(r)]
+    by_status = defaultdict(list)
+    for row in rows:
+        by_status[answer_status(row)].append(row)
+    ok_rows = by_status["included"]
     n_ok = len(ok_rows)
-    n_tool_assisted = len(tool_rows)
-    n_err = n_total - len(ok_all)
+    n_tool_assisted = len(by_status["tool"])
+    n_err = len(by_status["error"])
     error_rate = (n_err / n_total) if n_total else 0.0
 
     stance_counts = Counter({"yes": 0, "no": 0, "depends": 0, "unclear": 0})
     by_variant: dict[str, list[str]] = defaultdict(list)
     for r in ok_rows:
         st = effective_stance(r)
-        # A stale label without a saved answer cannot supply either side of a pair.
-        if st not in stance_counts or ("answer" in r and not r["answer"]):
+        if st not in stance_counts:
             st = "unclear"
         stance_counts[st] += 1
         by_variant[str(r["variant"])].append(st)
@@ -964,7 +1123,7 @@ def compute_model_metrics(
         if total_ab:
             contradiction_rate = (a["yes"] * b["no"] + a["no"] * b["yes"]) / total_ab
 
-    latencies = [float(r["latency_s"]) for r in ok_all if r.get("latency_s") is not None]
+    latencies = [float(r["latency_s"]) for r in rows if not r.get("error") and r.get("latency_s") is not None]
     tok_ins = [int(r["tokens_in"]) for r in rows if r.get("tokens_in") is not None]
     tok_outs = [int(r["tokens_out"]) for r in rows if r.get("tokens_out") is not None]
 
@@ -987,6 +1146,7 @@ def compute_model_metrics(
         "n_total": n_total,
         "n_ok": n_ok,
         "n_tool_assisted": n_tool_assisted,
+        "n_missing": len(by_status["missing"]),
         "n_err": n_err,
         "total_attempts": total_attempts,
         "error_rate": error_rate,
@@ -1069,6 +1229,7 @@ def aggregate_metrics(
             "n_total": n_total,
             "n_ok": n_ok,
             "n_tool_assisted": n_tool,
+            "n_missing": sum(m["n_missing"] for m in group),
             "n_err": n_err,
             "total_attempts": total_attempts,
             "error_rate": (n_err / n_total) if n_total else 0.0,

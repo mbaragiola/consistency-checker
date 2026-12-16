@@ -20,7 +20,7 @@ from harness.config import load_config
 from harness.db import open_readonly_db
 from harness.report import load_report_data, resolve_report_question
 from harness.scoring import (
-    aggregate_metrics, compute_model_metrics, effective_stance, is_tool_assisted,
+    aggregate_metrics, answer_status, compute_model_metrics, effective_stance,
     parse_raw_meta,
 )
 
@@ -56,7 +56,7 @@ def scrub(text: str) -> str:
 
 
 def public_row(row):
-    status = "error" if row["error"] else "tool" if is_tool_assisted(row) else "included"
+    status = answer_status(row)
     data = {key: row.get(key) for key in FIELDS}
     data.update(status=status, effective_stance=effective_stance(row))
     if status == "error":
@@ -180,6 +180,8 @@ def render(cfg, question, rows, records, attempts):
               "This selection covers one run.")
     # Serialize as inert text, without script terminators or raw model responses.
     encoded = json.dumps(data, ensure_ascii=False).replace("<", r"\u003c")
+    if total["n_missing"]:
+        warning += f"<aside>Missing responses excluded: {total['n_missing']}</aside>"
     if saved.warning:
         warning += f"<aside>{escape(saved.warning)}</aside>"
     source = (ASSETS / "index.html").read_text(encoding="utf-8")

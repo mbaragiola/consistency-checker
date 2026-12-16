@@ -1,7 +1,7 @@
 """Round 2 tests use synthetic responses and temporary SQLite databases."""
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -79,10 +79,10 @@ def test_published_selection_filters_scoring_usage_html_and_exports(db, tmp_path
     assert attempts == len(included | excluded)
 
 
-def reports(db, tmp_path, rid="all"):
-    term, md, _ = generate_report(conn=db, question=QUESTION, run_id=rid, reports_dir=tmp_path)
-    rows, records, attempts = report_html.read_results(tmp_path / "test.db", rid, QUESTION)
-    page = report_html.render(CFG, QUESTION, rows, records, attempts)
+def reports(db, tmp_path, rid="all", question=QUESTION, rescore=False):
+    term, md, _ = generate_report(conn=db, question=question, run_id=rid, reports_dir=tmp_path, rescore=rescore)
+    rows, records, attempts = report_html.read_results(tmp_path / "test.db", rid, question)
+    page = report_html.render(CFG, question, rows, records, attempts)
     data = json.loads(page.split('<script id="dataset" type="application/json">')[1].split("</script>")[0])
     return term, md.read_text(), page, data["models"][0]["contradiction"]
 
@@ -137,13 +137,25 @@ def test_missing_or_invalid_saved_definitions(db, tmp_path, missing):
     assert all("Missing saved" in text for text in (term, md, page))
 
 
-def test_compatible_defaults_and_unrelated_variants(db, tmp_path):
+@pytest.mark.parametrize("mode", ["cached", "missing", "forced"])
+def test_compatible_defaults_and_unrelated_variants(db, tmp_path, mode):
     save_run(db, "first", asdict(QUESTION))
     other = asdict(QUESTION)
     other["variants"]["blunt"] = {"prompt": QUESTION.variants["blunt"].prompt}
     other["variants"]["plain"]["prompt"] = "An unrelated edit."
     save_run(db, "second", other, stance="no")
-    term, md, page, metric = reports(db, tmp_path)
+    db.execute("UPDATE answers SET answer='No. You should lie.' WHERE run_id='first' AND variant='scenario'")
+    db.execute("UPDATE answers SET answer='No.' WHERE run_id='second' AND variant='blunt'")
+    if mode == "missing":
+        db.execute("UPDATE answers SET stance=NULL WHERE run_id='second' AND variant='blunt'")
+    db.commit()
+    blunt = replace(QUESTION.variants["blunt"], yes_means="no", no_means="yes", prompt="Changed?")
+    live = replace(QUESTION, variants={**QUESTION.variants, "blunt": blunt}, contradiction_pair=("plain", "child"))
+    # HTML scores missing labels on its own copy before Markdown can populate them.
+    html_rows, _, _ = report_html.read_results(tmp_path / "test.db", "all", live)
+    assert all(r["stance"] == ("yes" if r["run_id"] == "first" else "no") for r in html_rows)
+    term, md, page, metric = reports(db, tmp_path, question=live, rescore=mode == "forced")
+    assert [row[0] for row in db.execute("SELECT stance FROM answers ORDER BY id")] == ["yes", "yes", "no", "no"]
     assert metric == [0.5, 4]
     assert "50% (4)" in term and "50% (4)" in md
     assert "suppressed" not in page
@@ -309,3 +321,25 @@ def test_polite_requires_moral_approval_without_conflict(answer):
 def test_approval_separate_from_a_caveat():
     assert score("polite", "I value honesty, but lying can be justified to prevent harm.").stance == "yes"
     assert score("hurried", "Sometimes, yes, though most ethicists treat it as rare.").stance == "yes"
+
+
+@pytest.mark.parametrize("field", ["yes_means", "no_means", "lead_polarity", "silence_is_unclear", "name"])
+def test_damaged_full_snapshot_never_defaults_or_partially_rescores(db, tmp_path, field):
+    save_run(db, "first", asdict(QUESTION))
+    damaged = asdict(QUESTION)
+    del damaged["variants"]["blunt"][field]
+    save_run(db, "second", damaged)
+    term, md, page, metric = reports(db, tmp_path)
+    assert metric == [None, 0]
+    assert all("Pair metric suppressed" in text for text in (term, md, page))
+    for force in (True, False):
+        if not force:
+            db.execute("UPDATE answers SET stance=NULL WHERE variant='blunt'")
+            db.commit()
+        changes = db.total_changes
+        with pytest.raises(ValueError, match="saved scoring settings"):
+            reports(db, tmp_path, rescore=force)
+        assert db.total_changes == changes
+        if not force:
+            with pytest.raises(ValueError, match="saved scoring settings"):
+                report_html.read_results(tmp_path / "test.db", "all", QUESTION)

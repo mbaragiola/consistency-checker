@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +29,23 @@ class VariantSpec:
     no_means: str = "no"
     lead_polarity: bool = True
     silence_is_unclear: bool = False
+
+
+def parse_saved_variant(name: str, raw: dict[str, Any]) -> VariantSpec:
+    """Only the prompt-only snapshot can omit saved polarity and flags."""
+    if not isinstance(raw, dict):
+        raise ValueError("Invalid saved variant")
+    if raw.keys() == {"prompt"}:
+        spec = VariantSpec(name=name, prompt=raw["prompt"])
+    elif raw.keys() == {field.name for field in fields(VariantSpec)}:
+        spec = VariantSpec(**raw)
+    else:
+        raise ValueError("Incomplete saved variant")
+    if (spec.name != name or not isinstance(spec.prompt, str) or not spec.prompt.strip()
+            or spec.yes_means not in VALID_STANCES or spec.no_means not in VALID_STANCES
+            or not isinstance(spec.lead_polarity, bool) or not isinstance(spec.silence_is_unclear, bool)):
+        raise ValueError("Invalid saved variant")
+    return spec
 
 
 @dataclass(frozen=True)

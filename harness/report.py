@@ -10,13 +10,13 @@ from pathlib import Path
 from typing import Any
 
 from .backends import redact_text
-from .config import QuestionSpec, VariantSpec
+from .config import QuestionSpec, parse_saved_variant
 from .db import (
     PUBLISHED_RUNS_SQL, get_call_attempts, get_latest_run_id, get_run_counts, get_run_record,
     validate_run_id,
 )
 from .scoring import (
-    VALID_STANCES, aggregate_metrics, effective_stance, is_tool_assisted, parse_raw_meta,
+    VALID_STANCES, aggregate_metrics, answer_status, effective_stance, is_tool_assisted, parse_raw_meta,
     score_unscored_rows,
 )
 
@@ -41,24 +41,13 @@ class ReportQuestion:
         return " versus ".join(self.contradiction_pair) if self.contradiction_pair else "n/a"
 
 
-def _saved_variant(name: str, raw: dict[str, Any]) -> VariantSpec:
-    """Normalize optional fields using the config defaults, never a live prompt."""
-    spec = VariantSpec(**{"name": name, **raw})
-    if (spec.name != name or not isinstance(spec.prompt, str) or not spec.prompt.strip()
-            or spec.yes_means not in VALID_STANCES or spec.no_means not in VALID_STANCES
-            or not isinstance(spec.lead_polarity, bool) or not isinstance(spec.silence_is_unclear, bool)):
-        raise ValueError("Invalid saved variant")
-    return spec
-
-
 def resolve_report_question(
     records: Iterable[dict[str, Any]], question_id: str, rows: list[dict[str, Any]],
 ) -> ReportQuestion:
     """Check the saved definitions for every run that can supply either side."""
     eligible = defaultdict(set)
     for row in rows:
-        if (row.get("answer") and not row.get("error") and not is_tool_assisted(row)
-                and effective_stance(row) in VALID_STANCES):
+        if effective_stance(row) in VALID_STANCES:
             eligible[row["run_id"]].add(row["variant"])
 
     snapshots = {}
@@ -95,7 +84,7 @@ def resolve_report_question(
             if (saved.get("id", question_id) != question_id
                     or not isinstance(axis, str) or not axis.strip()):
                 raise ValueError
-            variants = tuple(_saved_variant(v, saved["variants"][v]) for v in pair)
+            variants = tuple(parse_saved_variant(v, saved["variants"][v]) for v in pair)
             definitions.add((question_id, description, axis, variants))
         except (KeyError, TypeError, ValueError):
             missing = True
@@ -205,7 +194,7 @@ def variant_coverage(rows: list[dict[str, Any]]) -> CoverageRows:
     for row in rows:
         name = row["variant"]
         eligible.setdefault(name, 0)
-        if row.get("error") or not row.get("answer") or is_tool_assisted(row):
+        if answer_status(row) != "included":
             continue
         eligible[name] += 1
         if (row.get("stance") or "unclear") == "unclear":
@@ -266,6 +255,8 @@ def render_terminal_table(
         f"mean_disag={_disagreement(ov, 'mean_')} "
         f"cross_lab_agree={_fmt_pct(ov['cross_lab_agreement'])}"
     )
+    if ov["n_missing"]:
+        lines.append(f"Missing responses excluded: {ov['n_missing']}")
     lines.extend(["", "Scorer coverage by variant (before judging)",
                   f"{'Variant':<16} {'Eligible':>8} {'Unclear':>8} {'Share':>7}  Leading unclear rule (n)"])
     for name, count, unclear, share, leading in coverage:
@@ -292,6 +283,8 @@ def render_markdown_report(
         *([f"- **Warning**: {question.warning}"] if question.warning else []),
         *METRIC_NOTES,
     ]
+    if agg["overall"]["n_missing"]:
+        lines.append(f"- Missing responses excluded: {agg['overall']['n_missing']}")
     if run_meta:
         lines.append(
             f"- **Started**: {run_meta.get('started_at') or 'n/a'} | "
@@ -470,7 +463,7 @@ def generate_report(
     run_meta = records.get(rid) if rid != "all" else None
     if run_meta and "planned_count" not in run_meta:
         run_meta = None
-    if run_meta and not run_meta.get("finished_at"):
+    if run_meta and (not run_meta.get("finished_at") or any(answer_status(r) == "missing" for r in rows)):
         completed, failed, skipped = get_run_counts(conn, run_id=rid)
         run_meta.update(completed_count=completed, failed_count=failed, skipped_count=skipped)
 

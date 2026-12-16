@@ -13,6 +13,7 @@ from .config import HarnessConfig, ModelSpec, QuestionSpec
 from .db import get_latest_run_id, insert_call_attempt, utc_now_iso, validate_run_id
 from .scoring import (
     CallBudget,
+    answer_status,
     compute_model_metrics,
     effective_stance,
     is_tool_assisted,
@@ -182,7 +183,7 @@ def plan_stage2(
                 (rid, question.id, model.id),
             ).fetchall()
         ]
-        clean_rows = [r for r in rows if not is_tool_assisted(r)]
+        clean_rows = [r for r in rows if answer_status(r) == "included"]
         row_a = next((r for r in clean_rows if r["variant"] == va), None)
         row_b = next((r for r in clean_rows if r["variant"] == vb), None)
         if not row_a or not row_b:

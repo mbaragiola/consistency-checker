@@ -43,3 +43,9 @@ Preview with `python3 consistency_checker.py run --only new-model --dry-run`.
 Then run `./release.sh --only new-model` to collect answers, rebuild both aggregate reports and commit the model configuration and reports locally. It prints the push command. Review the commit, especially free text in the exports, before publishing. Automated redaction can miss personal details.
 
 [MIT License](LICENSE)
+
+## Reports
+
+- Interactive report: https://mbaragiola.github.io/consistency-checker/
+- Written summary of the final results: [RESULTS.md](RESULTS.md)
+- Change log of the scoring rounds: [IMPROVEMENTS.md](IMPROVEMENTS.md)

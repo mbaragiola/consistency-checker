@@ -409,22 +409,22 @@ def record_run_start(
     conn.commit()
 
 
+def has_answer_text(answer: object) -> bool:
+    return isinstance(answer, str) and bool(answer.strip())
+
+
 def get_run_counts(
     conn: sqlite3.Connection, *, run_id: str, stage: int = 1
 ) -> tuple[int, int, int]:
     """Count completed, failed and skipped cells across the run without marking it finished."""
-    row = conn.execute(
-        """
-        SELECT
-            SUM(CASE WHEN (error IS NULL OR error = '') AND answer IS NOT NULL AND answer != '' THEN 1 ELSE 0 END) AS ok_cnt,
-            SUM(CASE WHEN error IS NOT NULL AND error != '' THEN 1 ELSE 0 END) AS err_cnt
-        FROM answers
-        WHERE run_id = ? AND stage = ?
-        """,
-        (run_id, stage),
-    ).fetchone()
-    completed_total = int(row["ok_cnt"] or 0) if row else 0
-    failed_total = int(row["err_cnt"] or 0) if row else 0
+    completed_total = failed_total = 0
+    for answer, error in conn.execute(
+        "SELECT answer, error FROM answers WHERE run_id = ? AND stage = ?", (run_id, stage)
+    ):
+        if error:
+            failed_total += 1
+        elif has_answer_text(answer):
+            completed_total += 1
 
     run_row = conn.execute(
         "SELECT planned_count FROM runs WHERE run_id = ?", (run_id,)
