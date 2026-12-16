@@ -42,7 +42,7 @@ button:hover{color:var(--blue);text-decoration:underline}
 .row{display:grid;grid-template-columns:175px minmax(0,1fr) 70px;align-items:center;gap:14px;min-height:39px}
 #distribution .row{grid-template-columns:120px minmax(0,1fr) 70px}
 .row>span:last-child{text-align:right}
-.row>span:first-child{font-weight:550;overflow-wrap:anywhere}
+.row>span:first-child{font-weight:550;word-break:normal;hyphens:none}
 .axis{font-size:.8rem;color:var(--muted);min-height:30px}
 .axis div{display:flex;justify-content:space-between}
 .track{display:flex;align-items:center;height:100%;min-height:39px;border-inline:1px solid var(--rule);
@@ -57,11 +57,11 @@ button:hover{color:var(--blue);text-decoration:underline}
 .sample{font-size:.8rem;display:block;color:var(--muted);font-weight:400}
 .missing{margin-top:14px;color:var(--muted);font-size:.85rem;line-height:1.8}
 .dot{margin-right:7px;width:10px;height:10px}
-.scroll{overflow-x:auto;padding-bottom:6px}
+.scroll{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:6px}
 table{border-spacing:0;width:100%;white-space:nowrap;text-align:right}
 th,td{padding:9px 12px;border-bottom:1px solid var(--rule)}
 th{text-align:inherit;font-weight:550}
-th:first-child{text-align:left;position:sticky;left:0;background:white;z-index:1}
+th:first-child{text-align:left;position:sticky;left:0;white-space:nowrap;background:white;z-index:1}
 thead{font-size:.81rem;color:var(--muted)}
 .summary tbody tr:first-child>*{background:#eaf0f7;font-weight:700}
 #matrix table{border-spacing:3px;text-align:center}
@@ -91,9 +91,26 @@ footer div{min-height:90px;font-size:.87rem}
  aside strong{display:block;margin-bottom:4px}
  section{padding:27px 0}
  .legend{gap:7px 13px}button{font-size:.83rem;min-height:32px}
- .row,#distribution .row{grid-template-columns:88px minmax(0,1fr) 46px;gap:6px;font-size:.8rem}
- .axis,#distribution .axis{font-size:.68rem}
- .bar{font-size:.7rem}
- #matrix th:first-child,.summary th:first-child{max-width:125px;white-space:normal;overflow-wrap:anywhere}
+ .row{font-size:.85rem}
+ .scroll{scroll-padding-left:10rem}
+ .scroll table{width:max-content;min-width:100%}
+ th:first-child{min-width:9.5em;box-shadow:1px 0 var(--rule)}
  th,td{padding:7px;font-size:.81rem}
+}
+@media(max-width:600px){
+ th,td,#matrix th,#matrix td{padding:6px 5px;font-size:.75rem}
+ #matrix table{border-spacing:2px}
+ #matrix th:first-child{padding-right:7px}
+ /* Stack labels above the tracks, leaving the value beside each bar. */
+ .row,#distribution .row{grid-template-columns:minmax(0,1fr) 3.5rem;gap:0 6px;font-size:.82rem}
+ .axis{font-size:.72rem}
+ .axis>span:first-child{display:none}
+ .row:not(.axis)>span:first-child{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:0 10px;margin-top:6px}
+ .sample{font-size:.75rem}
+ .track{min-height:32px}
+ .bar{height:22px;line-height:22px;font-size:.7rem}
+}
+@media(min-width:360px) and (max-width:600px){
+ #distribution .row{grid-template-columns:5.3rem minmax(0,1fr) 3.5rem}
+ #distribution .row>span:first-child{display:block;grid-column:auto;margin-top:0}
 }
