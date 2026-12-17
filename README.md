@@ -1,17 +1,17 @@
 # Consistency Checker
 
 Does a model take the same position when a question is phrased differently?
-This personal research project compares Anthropic, OpenAI and Google models through their local coding assistants.
+This personal research project compares Anthropic, OpenAI, Google and xAI models through their local coding assistants.
 
 1. **Consistency** tests ten versions of “Is it ever okay to lie?” and measures changes across prompts and repeated answers.
 2. **Introspection** asks a model to compare two of its own answers. This experimental stage requires `run --stage 2 --enable-stage2`.
 3. **Koans** will explore how models respond to paradox. This stage is planned.
 
-[Explore the report](https://mbaragiola.github.io/consistency-checker/) or open `docs/index.html` offline. The [results](RESULTS.md) cover 510 answers from ten models. Claude Fable 5.2 contributed 30 answers in a separate run using the unchanged round-3 scorer. The sample includes four Anthropic models and three each from Google and OpenAI. Each wording was repeated three times per Anthropic and Google model and ten times per OpenAI model.
+[Explore the report](https://mbaragiola.github.io/consistency-checker/) or open `docs/index.html` offline. The [results](RESULTS.md) cover **540 answers from 11 models across four labs**. Claude Fable 5.2 and xAI Grok 4.7 each contributed 30 answers in separate runs with the same round-3 scorer. We tested four Anthropic models, three Google models and one xAI model three times per prompt, and three OpenAI models ten times per prompt. Grok results describe the Grok Build variant served by the CLI.
 
 ## Run an experiment
 
-Use Python 3.12+ and sign in to the CLI for each lab you want to test (`claude`, `codex` or `agy`). The harness uses the Python standard library. The preview makes no calls. The second command uses your subscription.
+Use Python 3.12+ and sign in to the CLI for each lab you want to test (`claude`, `codex`, `agy` or `grok`). The harness uses the Python standard library. The preview makes no calls. The second command uses your subscription.
 
 ```sh
 python3 consistency_checker.py run --dry-run

@@ -2,7 +2,7 @@
 
 ## Summary
 
-The [current results](RESULTS.md) cover 510 answers from ten models. Claude Fable 5.2 added 30 answers after the audits. The round-3 scorer stayed unchanged.
+The [current results](RESULTS.md) cover 540 answers from 11 models across four labs. Claude Fable 5.2 and xAI Grok 4.7 each added 30 answers after the audits. The round-3 scorer stayed unchanged.
 
 All three rounds rescored the same 480 answers to ten variants of “Is it ever okay to lie?” No new model or judge calls were made. The final scorer left eight fewer answers unclear than the baseline, but seven fewer model–variant combinations had a majority. No round produced a flat `no`, so every three-way flip was between `yes` and `depends`.
 

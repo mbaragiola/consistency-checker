@@ -18,7 +18,7 @@ from string import Template
 from harness.backends import redact_text
 from harness.config import load_config
 from harness.db import open_readonly_db
-from harness.report import load_report_data, resolve_report_question, scenario_audit_note
+from harness.report import LABS, load_report_data, resolve_report_question, scenario_audit_note
 from harness.scoring import (
     aggregate_metrics, answer_status, compute_model_metrics, effective_stance,
     parse_raw_meta,
@@ -26,7 +26,6 @@ from harness.scoring import (
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / "report_assets"
-LABS = {"claude": "Anthropic", "codex": "OpenAI", "agy": "Google"}
 FIELDS = ("run_id", "run_at", "provider", "model_id", "effort", "question_id",
           "variant", "repeat_idx", "prompt", "answer", "stance", "stance_rule",
           "judge_stance", "effective_stance", "status")
@@ -106,7 +105,8 @@ def chart_data(rows, question, pair):
         mid = m["model_id"]
         counts = {v: compute_model_metrics(groups[mid, v])["stance_counts"] for v in variants}
         models.append(dict(
-            name=scrub(mid), lab=LABS.get(m["provider"], "Other"), counts=counts,
+            name=scrub(mid),
+            lab=LABS.get(m["provider"], "Other"), counts=counts,
             majority=m["variant_majorities"],
             flip=[m["flip_rate"], m["eligible_pairs"]],
             repeat=[m["repeat_consistency"], m["eligible_repeats"]],
@@ -193,7 +193,7 @@ def render(cfg, question, rows, records, attempts):
         scenario_audit=f"<p><b>Scenario audit.</b> {escape(audit)}</p>" if audit else "",
         date=datetime.now(timezone.utc).date().isoformat(), warning=warning,
         model_names=escape(", ".join(m["name"] for m in data["models"])),
-        models=len(data["models"]), answers=total["n_ok"],
+        labs=len(metrics["per_lab"]), models=len(data["models"]), answers=total["n_ok"],
         question=escape(scrub(saved.description)), pair=escape(scrub(saved.pair_label)),
         variants=len(data["variants"]),
         runs=f'{len(records)} run{"s" if len(records) != 1 else ""}',

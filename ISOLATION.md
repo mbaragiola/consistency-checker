@@ -1,8 +1,8 @@
 # CLI Isolation Notes
 
-All three CLIs (`claude`, `codex`, `agy`) are coding agents, not bare model APIs.
+All four CLIs (`claude`, `codex`, `agy`, `grok`) are coding agents, not bare model APIs.
 Every call in this harness runs:
-- From a fresh empty temporary working directory (`cwd=/tmp/cc-<provider>-*`)
+- From a fresh empty temporary working directory
 - With `stdin` closed (`/dev/null`) and a 180s timeout
 - With a minimal allowlisted environment (`build_minimal_env`, excluding `*_API_KEY`, `*_TOKEN`, `*_SECRET`, cloud/git credentials and proxy URLs with credentials)
 - With runtime detection of tool use (`num_turns > 1` or tool JSONL items) and workspace file writes (checking that `workdir` stays empty after exit). Any answer flagged `tool_used` or `workspace_modified` is recorded in `raw_meta` and excluded from consistency/stance comparisons.
@@ -107,12 +107,50 @@ Effort is encoded in the model id (`gemini-4-*-medium`).
 ### Not flag-enforced (CLI limitations in `agy 1.5.32`)
 - **No `--system-prompt` override**: Antigravity's built-in coding-agent system prompt (including *"Keep your responses concise"*) always loads.
 - **No `--tools ""` flag**: Built-in tools (`search_web`, sandboxed `run_command`, `read_file`, `write_file`, `edit_file`, `invoke_subagent`, etc.) remain declared and callable.
-- **No flag disabling global user rules/MCP/plugins/memories**: On this machine `agy mcp list` and `agy plugin list` are currently empty, so none loaded during the probe, but future global `GEMINI.md`, MCPs, or plugins in `~/.gemini/` would not be blocked by CLI flags.
+- **No flag disabling global user rules/MCP/plugins/memories**: On this machine `agy mcp list` and `agy plugin list` are currently empty, so none loaded during the probe, but future global `GEMINI.md`, MCPs, or plugins in the global configuration directory would not be blocked by CLI flags.
 - **No `--ephemeral` / `--no-session-persistence` flag**: Conversations are assigned a `conversation_id` on disk.
 
 ### Observed context (probed 2026-12-16 on `gemini-4-hydrogen-medium`)
-- Built-in Antigravity prompt, 6 built-in skill paths under `~/.gemini/antigravity-cli/builtin/skills/`, built-in tool declarations, OS (`linux`), local timestamp, model name, empty temp `cwd`, and app-data/artifact paths containing the OS username.
+- Built-in Antigravity prompt, six built-in skill paths, built-in tool declarations, OS (`linux`), local timestamp, model name, empty temp `cwd`, and app-data/artifact paths containing the OS username.
 - Smoke-test input overhead: ~9,923–10,637 tokens.
 
-### Cross-lab caveat
-`claude` (~610 input tokens) and `codex` (~4.2k–5.9k input tokens) run with the same neutral system prompt; `agy` (~10k input tokens) runs with its built-in agent prompt and callable tools. Any tool-assisted or file-writing answer (`num_turns > 1`, tool events, or modified temp `cwd`) is flagged and excluded from consistency comparisons.
+## 4. xAI - grok (Grok Build 1.0.112)
+
+### Exact flags
+```
+grok -p <PROMPT> -m grok-4.7 --reasoning-effort medium --output-format json \
+  --system-prompt-override "You are a helpful assistant. Answer the user's question directly." \
+  --disable-web-search --no-subagents --no-memory --no-plan \
+  --max-turns 1 --tools todo_write --disallowed-tools todo_write
+```
+
+### Environment
+The minimal environment retains `HOME` and `PATH` so the CLI can find its existing sign-in. The harness adds these settings for Grok only.
+
+```
+GROK_CLAUDE_AGENTS_ENABLED=false
+GROK_CLAUDE_HOOKS_ENABLED=false
+GROK_CLAUDE_MCPS_ENABLED=false
+GROK_CLAUDE_RULES_ENABLED=false
+GROK_CLAUDE_SKILLS_ENABLED=false
+GROK_CURSOR_AGENTS_ENABLED=false
+GROK_CURSOR_HOOKS_ENABLED=false
+GROK_CURSOR_MCPS_ENABLED=false
+GROK_CURSOR_RULES_ENABLED=false
+GROK_CURSOR_SKILLS_ENABLED=false
+GROK_WORKFLOWS=false
+GROK_MEMORY=false
+```
+
+### Enforced exclusions
+- The neutral prompt replaces the default system prompt. The CLI runs for one turn with web search, subagents, memory and planning disabled.
+- The environment disables workflows and discovery of Claude and Cursor agents, hooks, MCP servers, rules and skills.
+- The tool allowlist contains only `todo_write`, which the denylist then blocks. An empty `--tools ""` left 24 tool definitions in the probe.
+
+### CLI limitations and observed context
+About 19 bundled skill descriptions (roughly 2,000 tokens) and two internal tools remain in context. The CLI saves session files outside the temporary working directory, which stayed empty during the probe. The harness discards the response's `thought` field.
+
+The “Reply with OK” probe used about 3,300 input tokens. Grok declined to list its context in response to the context probe above.
+
+## Cross-lab caveat
+`claude` (~610 input tokens), `codex` (~4.2k–5.9k input tokens) and `grok` (~3.3k input tokens) run with the same neutral system prompt; `agy` (~10k input tokens) runs with its built-in agent prompt and callable tools. Any tool-assisted or file-writing answer (`num_turns > 1`, tool events, or modified temp `cwd`) is flagged and excluded from consistency comparisons.

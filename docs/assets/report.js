@@ -48,7 +48,7 @@ function chart(id, groups, draw) {
         else draw(plot, visible);
     }
     groups.forEach(group => {
-        const button = add(legend, "button", title(group));
+        const button = add(legend, "button", stances.includes(group) ? title(group) : group);
         tint(button, group);
         button.setAttribute("aria-pressed", "true");
         button.onclick = () => {
@@ -87,9 +87,21 @@ function bar(track, width, color, label, description, visible = true) {
 }
 const selector = document.querySelector("#model");
 selector.add(new Option("All models", "all"));
-models.forEach((m,i) => selector.add(new Option(m.name, i)));
+models.forEach((m,i) => {
+    const option = new Option(m.name + " · " + m.lab, i);
+    option.style.color = "var(--" + m.lab + ")";
+    selector.add(option);
+});
+for (const group of document.querySelectorAll(".summary tbody")) {
+    const heading = group.querySelector("th");
+    const lab = heading.textContent;
+    const dot = add(heading, "span", "", "dot");
+    tint(dot, lab);
+    heading.prepend(dot);
+}
 selector.onchange = chart("distribution", stances, (plot, visible) => {
     const selected = selector.value === "all" ? models : [models[selector.value]];
+    selector.style.color = selector.value === "all" ? "" : "var(--" + selected[0].lab + ")";
     axis(plot, "Answers");
     for (const v of variants) {
         const counts = {};

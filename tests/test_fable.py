@@ -31,7 +31,7 @@ def test_fable_dry_run(tmp_path, capsys):
     assert not db.exists()
 
 
-def test_chart_groups_all_ten_models():
+def test_chart_groups_all_configured_models():
     cfg = load_config(CONFIG)
     question = cfg.get_question()
     rows = [
@@ -41,7 +41,7 @@ def test_chart_groups_all_ten_models():
     ]
     _, data = report_html.chart_data(rows, question, question.contradiction_pair)
     labs = {model["name"]: model["lab"] for model in data["models"]}
-    assert len(labs) == 10
+    assert set(labs) == {m.id for m in cfg.models}
     assert labs[FABLE] == "Anthropic"
 
 

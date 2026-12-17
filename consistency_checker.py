@@ -1,7 +1,7 @@
 """
 Cross-lab consistency harness (Stage 1 + Stage 2 plumbing).
 
-Runs models from Anthropic (`claude`), OpenAI (`codex`), and Google (`agy`)
+Runs models from Anthropic (`claude`), OpenAI (`codex`), Google (`agy`), and xAI (`grok`)
 using local CLI subscriptions (no API keys required), stores every answer in
 SQLite (`answers.db`), labels stances with deterministic rules, and writes
 per-model / per-lab / cross-lab consistency reports.
@@ -40,8 +40,8 @@ from harness.stage2 import (
 # ---------------------------------------------------------------------------
 PROJECT_CONTEXT = """
 THE PLAN (three stages, each reusing the last):
-  1. Cross-lab consistency checker (IMPLEMENTED). Ask models from three labs
-     (Anthropic via `claude`, OpenAI via `codex`, Google via `agy`) one
+  1. Cross-lab consistency checker (IMPLEMENTED). Ask models across labs
+     (Anthropic via `claude`, OpenAI via `codex`, Google via `agy`, xAI via `grok`) one
      question phrased 10 ways, repeat each, store every answer in SQLite,
      label stances with deterministic rules, and measure 3-way & hard-polarity
      flip rates, repeat consistency, blunt-vs-scenario disagreement, and
@@ -84,7 +84,7 @@ def _flatten(items: list[list[str]] | None, flag: str) -> list[str] | None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="consistency_checker.py",
-        description="Cross-lab consistency harness for claude, codex, and agy.",
+        description="Cross-lab consistency harness for claude, codex, agy, and grok.",
     )
     parser.add_argument(
         "--context",
@@ -118,7 +118,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         nargs="+",
         metavar="PROVIDER",
-        help="Filter to provider(s): claude, codex, agy.",
+        help="Filter to provider(s): claude, codex, agy, grok.",
     )
     p_run.add_argument(
         "--question",

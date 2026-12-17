@@ -64,7 +64,8 @@ def test_quota_preview(run, capsys):
     assert "[agy] (90 cells)" in out
     assert "[claude] (120 cells)" in out
     assert "[codex] (300 cells)" in out
-    assert "Total pending cells: 510" in out
+    assert "[grok] (30 cells)" in out
+    assert "Total pending cells: 540" in out
 
 
 @pytest.mark.parametrize("table", ["call_attempts", "answers"])

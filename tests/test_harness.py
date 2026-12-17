@@ -95,7 +95,7 @@ class FakeBackend(Backend):
 
 def test_load_default_models_toml() -> None:
     cfg = load_config(REPO_ROOT / "models.toml")
-    assert len(cfg.models) == 10
+    assert len(cfg.models) == 11
     by_prov = {p: [m for m in cfg.models if m.provider == p] for p in ("claude", "codex", "agy")}
     assert [m.id for m in by_prov["claude"]] == [
         "claude-haiku-5-5",

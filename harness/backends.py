@@ -1,4 +1,4 @@
-"""CLI backends for Claude Code, Codex, and Antigravity (agy)."""
+"""CLI backends for Claude Code, Codex, Antigravity (agy), and Grok Build."""
 
 from __future__ import annotations
 
@@ -43,6 +43,17 @@ CODEX_DISABLED_FEATURES = (
 )
 
 AGY_SESSION_SETTINGS = {"enableTerminalSandbox": True}
+
+GROK_ISOLATION_FLAGS = (
+    "--disable-web-search", "--no-subagents", "--no-memory", "--no-plan",
+    "--max-turns", "1", "--tools", "todo_write", "--disallowed-tools", "todo_write",
+)
+GROK_ENV = {
+    f"GROK_{source}_{feature}_ENABLED": "false"
+    for source in ("CLAUDE", "CURSOR")
+    for feature in ("AGENTS", "HOOKS", "MCPS", "RULES", "SKILLS")
+}
+GROK_ENV.update(GROK_WORKFLOWS="false", GROK_MEMORY="false")
 
 # Minimal environment allowlist for child CLI processes.
 # Explicitly excludes *_API_KEY, *_TOKEN, *_SECRET, cloud/git credentials, etc.
@@ -140,7 +151,7 @@ _PATTERNS_TRANSIENT = re.compile(
 _REDACT_BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._\-+/=]{8,}", re.IGNORECASE)
 _REDACT_KEY_PREFIX_RE = re.compile(
     r"\b(?:sk-ant-[A-Za-z0-9_\-]{8,}|sk-[A-Za-z0-9_\-]{12,}|AIza[A-Za-z0-9_\-]{12,}|"
-    r"ghp_[A-Za-z0-9]{12,}|xox[baprs]-[A-Za-z0-9\-]{10,})"
+    r"xai-[A-Za-z0-9_-]+|ghp_[A-Za-z0-9]{12,}|xox[baprs]-[A-Za-z0-9\-]{10,})"
 )
 _REDACT_ENV_ASSIGN_RE = re.compile(
     r"""(\b[A-Z0-9_]*(?:API_KEY|TOKEN|SECRET|PASSWORD|PASSWD|AUTH)[A-Z0-9_]*["']?\s*[=:]\s*)"""
@@ -207,6 +218,8 @@ def current_isolation_snapshot(providers: list[str]) -> dict[str, Any]:
             'approval_policy="never"', 'web_search="disabled"',
             *[f"--disable {feature}" for feature in CODEX_DISABLED_FEATURES],
         ],
+        "grok": ["--system-prompt-override", *GROK_ISOLATION_FLAGS,
+                 *[f"{key}={value}" for key, value in GROK_ENV.items()]],
         "agy": ["--disable-slash-commands", "--sandbox", f"--settings {json.dumps(AGY_SESSION_SETTINGS)}"],
     }
     return {
@@ -240,7 +253,7 @@ def classify_error(
     return "other"
 
 
-def _detect_cli_version(binary: str) -> str | None:
+def _detect_cli_version(binary: str, env: dict[str, str]) -> str | None:
     with _VERSION_LOCK:
         if binary in _VERSION_CACHE:
             return _VERSION_CACHE[binary]
@@ -249,7 +262,7 @@ def _detect_cli_version(binary: str) -> str | None:
         proc = subprocess.run(
             [binary, "--version"],
             stdin=subprocess.DEVNULL,
-            env=build_minimal_env(),
+            env=env,
             capture_output=True,
             text=True,
             timeout=15,
@@ -296,7 +309,7 @@ class Backend:
         self.timeout_seconds = timeout_seconds
 
     def cli_version(self) -> str | None:
-        return _detect_cli_version(self.cli_binary)
+        return _detect_cli_version(self.cli_binary, self.build_env())
 
     def build_command(self, prompt: str, workdir: str, auxdir: str) -> list[str]:
         raise NotImplementedError
@@ -305,6 +318,9 @@ class Backend:
         self, stdout: str, stderr: str, returncode: int
     ) -> tuple[str, int | None, int | None, str | None, dict[str, Any]]:
         raise NotImplementedError
+
+    def build_env(self) -> dict[str, str]:
+        return build_minimal_env()
 
     def ask(self, prompt: str) -> Result:
         version = self.cli_version()
@@ -320,7 +336,7 @@ class Backend:
                     cmd,
                     cwd=workdir,
                     stdin=subprocess.DEVNULL,
-                    env=build_minimal_env(),
+                    env=self.build_env(),
                     capture_output=True,
                     text=True,
                     timeout=self.timeout_seconds,
@@ -621,10 +637,96 @@ class AgyBackend(Backend):
         return answer, tok_in, tok_out, None, meta
 
 
+_GROK_COUNTERS = frozenset({
+    "input_tokens", "output_tokens", "reasoning_tokens", "total_tokens",
+    "cache_read_input_tokens", "cache_creation_input_tokens",
+    "inputTokens", "outputTokens", "reasoningTokens", "cacheReadTokens", "cacheWriteTokens",
+})
+
+
+def _without_thought(obj: dict[str, Any]) -> dict[str, Any]:
+    # json.loads calls this for every object, including objects nested in arrays.
+    return {k: v for k, v in obj.items() if k.casefold() != "thought"}
+
+
+def _grok_error(stdout: str, stderr: str) -> str:
+    # Backend.ask classifies the persisted message again. Keep the category
+    # recognizable without retaining any part of the original diagnostics.
+    try:
+        stderr = str(json.loads(stderr, object_hook=_without_thought))
+    except json.JSONDecodeError:
+        pass
+    diagnostic = f"{stdout} {stderr}"
+    if "not signed in" in diagnostic.lower():
+        return "Authentication required: Not signed in"
+    return {
+        "auth": "Grok authentication failed",
+        "quota": "Grok quota exceeded",
+        "unknown_model": "Grok reported an unknown model",
+        "transient": "Grok request failed temporarily, try again",
+    }.get(classify_error(diagnostic), "Grok request failed")
+
+
+class GrokBackend(Backend):
+    provider = "grok"
+    cli_binary = "grok"
+
+    def build_env(self) -> dict[str, str]:
+        return super().build_env() | GROK_ENV
+
+    def build_command(self, prompt: str, workdir: str, auxdir: str) -> list[str]:
+        cmd = [self.cli_binary, "-p", prompt, "-m", self.model.cli_model]
+        if self.model.effort:
+            cmd.extend(["--reasoning-effort", self.model.effort])
+        return [*cmd, "--output-format", "json", "--system-prompt-override",
+                self.system_prompt, *GROK_ISOLATION_FLAGS]
+
+    def parse_output(
+        self, stdout: str, stderr: str, returncode: int
+    ) -> tuple[str, int | None, int | None, str | None, dict[str, Any]]:
+        try:
+            data = json.loads(stdout, object_hook=_without_thought)
+        except json.JSONDecodeError:
+            return "", None, None, _grok_error(stdout, stderr), {}
+        if not isinstance(data, dict):
+            return "", None, None, _grok_error(str(data), stderr), {}
+
+        counters = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+        usage = {
+            k: v for k, v in counters.items()
+            if k in _GROK_COUNTERS and type(v) is int and v >= 0
+        }
+        tok_in = usage.get("input_tokens", usage.get("inputTokens"))
+        tok_out = usage.get("output_tokens", usage.get("outputTokens"))
+        meta: dict[str, Any] = {"usage": usage}
+        turns = _int_or_none(data.get("num_turns"))
+        if turns is not None:
+            meta["num_turns"] = turns
+            if turns > 1:
+                meta["tool_used"] = True
+        if isinstance(data.get("stopReason"), str):
+            meta["stopReason"] = data["stopReason"]
+        for key, alias in (("session_id", "sessionId"), ("request_id", "requestId")):
+            value = data.get(key) or data.get(alias)
+            if isinstance(value, str):
+                meta[key] = value
+        if isinstance(data.get("modelUsage"), dict):
+            meta["served_models"] = list(data["modelUsage"])
+
+        text = data.get("text", data.get("result"))
+        answer = text.strip() if isinstance(text, str) else ""
+        if returncode or data.get("is_error") or data.get("subtype") != "success" or not answer:
+            diagnostic = " ".join(str(data.get(k, "")) for k in
+                                  ("error", "message", "subtype", "text", "result"))
+            return "", tok_in, tok_out, _grok_error(diagnostic, stderr), meta
+        return answer, tok_in, tok_out, None, meta
+
+
 BACKEND_CLASSES: dict[str, type[Backend]] = {
     "claude": ClaudeBackend,
     "codex": CodexBackend,
     "agy": AgyBackend,
+    "grok": GrokBackend,
 }
 
 

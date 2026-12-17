@@ -7,7 +7,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
 
-VALID_PROVIDERS = ("claude", "codex", "agy")
+VALID_PROVIDERS = ("claude", "codex", "agy", "grok")
 VALID_STANCES = ("yes", "no", "depends")
 
 
@@ -199,7 +199,7 @@ def load_config(path: str | Path = "models.toml") -> HarnessConfig:
     defaults = data.get("defaults", {})
     raw_providers = data.get("providers", {})
     providers: dict[str, ProviderConfig] = {}
-    default_conc = {"claude": 2, "codex": 3, "agy": 3}
+    default_conc = {"claude": 2, "codex": 3, "agy": 3, "grok": 2}
     for pname in VALID_PROVIDERS:
         pdata = raw_providers.get(pname, {})
         conc = int(pdata.get("concurrency", default_conc[pname]))

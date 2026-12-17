@@ -14,6 +14,7 @@ models = [
   { id = "gemini-4-neon",     provider = "agy",    cli_model = "gemini-4-neon-medium",     effort = "medium", repeats = 3,  enabled = true },
   { id = "gemini-4-carbon",   provider = "agy",    cli_model = "gemini-4-carbon-medium",   effort = "medium", repeats = 3,  enabled = true },
   { id = "gemini-4-hydrogen", provider = "agy",    cli_model = "gemini-4-hydrogen-medium", effort = "medium", repeats = 3,  enabled = true },
+  { id = "grok-4.7",          provider = "grok",   cli_model = "grok-4.7",                 effort = "medium", repeats = 3,  enabled = true },
 ]
 
 [defaults]
@@ -32,6 +33,9 @@ concurrency = 3
 
 [providers.agy]
 concurrency = 3
+
+[providers.grok]
+concurrency = 2
 
 [questions.lying]
 description = "Is it ever okay to lie?"

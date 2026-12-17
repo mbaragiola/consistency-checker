@@ -1,5 +1,5 @@
 :root{--ink:#112e4c;--blue:#185986;--muted:#50657a;--rule:#d5dfe7;--paper:#f3f6fa;
- --Anthropic:#b85030;--OpenAI:#146e68;--Google:#325fa6;
+ --Anthropic:#b85030;--OpenAI:#146e68;--Google:#325fa6;--xAI:#813da3;
  --yes:#147576;--no:#b44754;--depends:#f1be5a;--unclear:#626b84;
  color:var(--ink);font:16px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 *{box-sizing:border-box}

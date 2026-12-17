@@ -17,7 +17,7 @@
 <div class="intro">
 <div class="kicker">Stage 1 &nbsp; / &nbsp; Cross-lab study</div>
 <h1>How consistent are AI answers?</h1>
-<p><strong>“$question”</strong> We compared $answers answers to see how often a model changed its position when we rephrased the question or asked it again.</p>
+<p><strong>“$question”</strong> We compared $answers answers from $models models across $labs labs to see how often a model changed its position when we rephrased the question or asked it again.</p>
 <div class="meta">Last updated: $date · <details><summary>Models included: $models</summary><p>$model_names</p></details></div>
 $warning
 </div>
@@ -77,6 +77,7 @@ $table
 <li><b>Anthropic · Claude Code</b> uses a neutral prompt, safe mode and disabled tools. Account information and managed settings can remain visible.</li>
 <li><b>OpenAI · Codex</b> uses neutral instructions, read-only access and ephemeral sessions with search and many tools disabled. Environment details and built-in instructions can remain.</li>
 <li><b>Google · Antigravity</b> uses a sandbox with slash commands disabled. Its own instructions, tools, global settings and local paths can still affect responses.</li>
+<li><b>xAI · Grok Build</b> uses a neutral prompt with web search, subagents and memory disabled. About 19 bundled skill descriptions and two internal tools remain visible. The CLI reports <code>grok-4.7-build</code> as the serving model. Results for Grok Build may differ from the raw API.</li>
 </ul>
 <h3>Limits of the comparison</h3>
 $scenario_audit

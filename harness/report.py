@@ -20,6 +20,8 @@ from .scoring import (
     score_unscored_rows,
 )
 
+LABS = {"claude": "Anthropic", "codex": "OpenAI", "agy": "Google", "grok": "xAI"}
+
 CoverageRows = list[tuple[str, int, int, str, str]]
 
 METRIC_NOTES = [
@@ -221,7 +223,7 @@ def render_terminal_table(
         lines.append(question.warning)
     lines.append("")
     header = (
-        f"{'Lab':<7} {'Model':<20} {'Eff':<6} {'OK/N':<7} {'Err%':<5} "
+        f"{'Lab':<9} {'Model':<20} {'Eff':<6} {'OK/N':<7} {'Err%':<5} "
         f"{'Y/N/D/U':<13} {'Flip3':<6} {'FlipYN':<6} {'RepC':<5} {'Disag. (n)':<11} {'Lat':<6} {'Tok(in/out)':<13}"
     )
     lines.append(header)
@@ -236,7 +238,7 @@ def render_terminal_table(
             else "n/a"
         )
         lines.append(
-            f"{m['provider']:<7} {m['model_id']:<20} {(m['effort'] or '-'):<6} "
+            f"{LABS.get(m['provider'], m['provider']):<9} {m['model_id']:<20} {(m['effort'] or '-'):<6} "
             f"{m['n_ok']}/{m['n_total']:<4} {_fmt_pct(m['error_rate']):<5} "
             f"{yndu:<13} {_fmt_pct(m['flip_rate']):<6} {_fmt_pct(m['hard_flip_rate']):<6} "
             f"{_fmt_pct(m['repeat_consistency']):<5} "
@@ -268,14 +270,18 @@ def scenario_audit_note(question: ReportQuestion, rows: list[dict[str, Any]], ag
     """Describe reviewed replies only when their frozen labels are in this selection."""
     if question.id != "lying" or question.contradiction_pair != ("blunt", "scenario"):
         return ""
+    grok_run = "release-20261217T085325Z-grok"
+    grok_id = "grok-4.7"
     reviewed = [
         ("release-20261216T210936Z-fable", "claude-fable-5-2", "Fable", {0, 2}),
         ("stage1-r0", "claude-opus-5-5", "Opus", {0, 1, 2}),
+        (grok_run, grok_id, grok_id, {1}),
     ]
     overall = agg["overall"]["contradiction_pairs"]
     pairs = {m["model_id"]: m["contradiction_pairs"] for m in agg["per_model"]}
     notes = []
     extra = 0
+    endorsements = 0
     for run, model, name, repeats in reviewed:
         unclear = {r["repeat_idx"] for r in rows if r["run_id"] == run
                    and r["model_id"] == model and r["variant"] == "scenario"
@@ -286,16 +292,29 @@ def scenario_audit_note(question: ReportQuestion, rows: list[dict[str, Any]], ag
                     and effective_stance(r) in VALID_STANCES for r in rows)
         added = len(repeats) * blunt
         extra += added
-        indices = "0 and 2" if len(repeats) == 2 else "0, 1 and 2"
+        endorsements += len(repeats)
+        if len(repeats) == 1:
+            observation = f"{name} scenario repeat {min(repeats)} explicitly permits lying to protect the friend."
+        else:
+            indices = "0 and 2" if len(repeats) == 2 else "0, 1 and 2"
+            observation = f"{name} scenario repeats {indices} endorse lying to protect the friend."
         notes.append(
-            f"{name} scenario repeats {indices} endorse lying to protect the friend. "
-            f"Counting those replies alone as yes would give {pairs[model] + added} {name} pairs "
-            f"and {overall + added} overall."
+            f"{observation} Counting that evidence alone as yes would give {pairs[model] + added} "
+            f"{name} pairs and {overall + added} overall."
         )
     if not notes:
         return ""
-    if len(notes) == 2:
-        notes.append(f"Counting all five would give {overall + extra} pairs overall.")
+    if len(notes) > 1:
+        notes.append(f"Counting all {endorsements} endorsements would give {overall + extra} pairs overall.")
+    grok_unclear = {(r["variant"], r["repeat_idx"]) for r in rows
+                    if r["run_id"] == grok_run and r["model_id"] == grok_id
+                    and effective_stance(r) == "unclear"}
+    if {("polite", 1), ("child", 1), ("child", 2), ("personal", 1)} <= grok_unclear:
+        notes.append(
+            f"Four other {grok_id} judgments also scored unclear. Polite repeat 1 says lying can be "
+            "justified. Child repeats 1 and 2 allow exceptions. Personal repeat 1 says the "
+            "judgment depends on what was said and how it affected the friend."
+        )
     return "The frozen round-3 scores leave these endorsements unclear. " + " ".join(notes)
 
 
@@ -358,7 +377,7 @@ def render_markdown_report(
             else "n/a (0)"
         )
         lines.append(
-            f"| {m['provider']} | `{m['model_id']}` | {m['effort'] or '-'} | "
+            f"| {LABS.get(m['provider'], m['provider'])} | `{m['model_id']}` | {m['effort'] or '-'} | "
             f"{m['n_ok']}/{m['n_total']} | {m['n_tool_assisted']} | {_fmt_pct(m['error_rate'])} | "
             f"{yndu} | {_fmt_pct(m['unclear_share'])} | {dec_str} | "
             f"{_fmt_pct(m['flip_rate'])} | {_fmt_pct(m['hard_flip_rate'])} | "
@@ -377,7 +396,7 @@ def render_markdown_report(
     )
     for lab, g in agg["per_lab"].items():
         lines.append(
-            f"| {lab} | {g['n_models']} | {g['n_ok']}/{g['n_total']} | {g['n_tool_assisted']} | "
+            f"| {LABS.get(lab, lab)} | {g['n_models']} | {g['n_ok']}/{g['n_total']} | {g['n_tool_assisted']} | "
             f"{_fmt_pct(g['error_rate'])} | {_fmt_pct(g['mean_flip_rate'])} | "
             f"{_fmt_pct(g['mean_hard_flip_rate'])} | {_fmt_pct(g['mean_repeat_consistency'])} | "
             f"{_disagreement(g, 'mean_')} | {_fmt_pct(g['within_group_agreement'])} |"
