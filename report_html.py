@@ -91,6 +91,26 @@ def read_results(db, run, question, *, published=False):
     return rows, list(records.values()), sum(a["kind"] == "judge" for a in attempts)
 
 
+def answer_excerpt(rows, majority):
+    candidates = (r for r in rows if answer_status(r) == "included"
+                  and (not majority or effective_stance(r) == majority))
+    row = min(candidates, key=lambda r: r.get("repeat_idx", 0), default=None)
+    if row is None:
+        return ""
+    text = scrub(row["answer"])
+    # Retain link labels and list contents without their Markdown delimiters.
+    text = re.sub(r"!?\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"(?m)^[ \t]*(?:>[ \t]*)*(?:#{1,6}|[-+*]|\d+[.)])[ \t]+", "", text)
+    text = re.sub(r"(?m)^[ \t]*(?:---+|\*{3,}|___+)[ \t]*$", "", text)
+    text = re.sub(r"(?m)^[ \t]*>+[ \t]*", "", text)
+    text = re.sub(r"[*`]|~~|(?<!\w)_+|_+(?!\w)", "", text)
+    text = re.sub(r"(?m)^[ \t]*\d+[.)][ \t]+", "", text)
+    text = " ".join(text.split())
+    if len(text) <= 260:
+        return text
+    return text[:260].rsplit(" ", 1)[0][:259] + "…"
+
+
 def chart_data(rows, question, pair):
     metrics = aggregate_metrics(rows, contradiction_pair=pair)
     groups = defaultdict(list)
@@ -108,6 +128,8 @@ def chart_data(rows, question, pair):
             name=scrub(mid),
             lab=LABS.get(m["provider"], "Other"), counts=counts,
             majority=m["variant_majorities"],
+            excerpts={v: answer_excerpt(groups[mid, v], m["variant_majorities"].get(v))
+                      for v in variants},
             flip=[m["flip_rate"], m["eligible_pairs"]],
             repeat=[m["repeat_consistency"], m["eligible_repeats"]],
             contradiction=[m["contradiction_rate"], m["contradiction_pairs"]],
@@ -117,7 +139,7 @@ def chart_data(rows, question, pair):
     if len(set(names.values())) != len(names):
         raise ValueError("Variant names collide after redaction.")
     for model in models:
-        for key in ("counts", "majority"):
+        for key in ("counts", "majority", "excerpts"):
             model[key] = {names[v]: value for v, value in model[key].items()}
     return metrics, dict(models=models, variants=list(names.values()),
                          prompts={names[v]: " / ".join(sorted(prompts[v])) for v in variants})
@@ -200,7 +222,7 @@ def render(cfg, question, rows, records, attempts):
         unknown=unknown, pooled=pooled, judge=judge,
         errors=total["n_err"], tools=total["n_tool_assisted"],
         table=summary_table(metrics), data=encoded,
-        prompts="".join(f"<dt>{escape(v.title())}</dt><dd>{escape(data['prompts'][v])}</dd>"
+        prompts="".join(f"<div><dt>{escape(v.title())}</dt><dd>{escape(data['prompts'][v])}</dd></div>"
                         for v in data["variants"]),
     )
 

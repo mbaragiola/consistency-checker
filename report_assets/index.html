@@ -11,7 +11,7 @@
 <a class="skip" href="#main">Skip to results</a>
 <header><nav aria-label="Report">
 <a class="brand" href="#main"><svg width="29" height="27" viewBox="0 0 29 27" aria-hidden="true"><path fill="currentColor" d="M0 10h7v17H0zM11 0h7v27h-7z"/><path fill="#ff957a" d="M22 6h7v21h-7z"/></svg>Consistency Checker</a>
-<a href="#summary">Summary</a><a href="#methods">Methods</a><a href="#data">Download data ↓</a>
+<a href="#walkthrough">Walkthrough</a><a href="#summary">Summary</a><a href="#methods">Methods</a><a href="#data">Download data ↓</a>
 </nav></header>
 <main id="main">
 <div class="intro">
@@ -21,7 +21,7 @@
 <div class="meta">Last updated: $date · <details><summary>Models included: $models</summary><p>$model_names</p></details></div>
 $warning
 </div>
-<noscript>Enable JavaScript for interactive charts. The summary, methods and downloads work without it.</noscript>
+<noscript>Enable JavaScript for interactive charts and the walkthrough. The summary, methods and downloads work without it.</noscript>
 <section id="distribution">
 <div class="heading"><h2>Answers by question wording</h2>
 <label>Model <select id="model"></select></label></div>
@@ -35,7 +35,19 @@ $warning
 <p class="sub">Most common stance when more than half of valid responses agree</p>
 <div class="legend" role="group" aria-label="Toggle labs in majority chart"></div>
 <div class="plot scroll" tabindex="0" role="region" aria-label="Majority by model and prompt"></div>
+<h3>The $variants wordings</h3>
+<dl class="wordings">$prompts</dl>
 <p class="note">A single valid answer can decide a cell. A split vote or only unclear answers gives no majority (?). A dash means no included answers. Select a cell for counts and the exact prompt.</p>
+</section>
+<section id="walkthrough">
+<h2>Walkthrough: one question, model by model</h2>
+<p class="sub">Choose a wording to compare each model’s tally and read the opening of its first majority answer, or its first included answer if there’s no majority.</p>
+<div class="choices" role="group" aria-label="Question wording"></div>
+<div class="steps"><button type="button">Prev</button><button type="button">Next</button></div>
+<div class="card">
+<h3 aria-live="polite"></h3>
+<div class="responses"></div>
+</div>
 </section>
 <section id="flip">
 <h2>Stance flip rate</h2><p class="sub">Share of prompt pairs with different majority stances</p>
@@ -66,7 +78,7 @@ $table
 <h2>How the study works</h2>
 <h3>Prompts and repeats</h3>
 <p>We vary the tone, framing and situation while asking about the same underlying issue. Each model has a configured number of repeats, typically three or ten. A run can request fewer. This sample includes $answers responses across $runs. $pooled</p>
-<details><summary>Read the prompts ($variants)</summary><dl>$prompts</dl></details>
+<a href="#matrix">See all $variants wordings in the matrix key</a>
 <h3>Scoring</h3>
 <p>Rules examine opening words, qualifications, negation and the direction of the question. For example, agreeing that lying is always wrong counts as “No”. Current rules treat silence alone in the scenario as unclear. We keep saved labels, including older ones, and score missing labels with the harness. The rules can misread nuance.</p>
 <p>Unclear answers appear in the distribution but do not vote in the other charts. We exclude errors ($errors) and responses flagged for tool use or workspace changes ($tools).</p>

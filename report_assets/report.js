@@ -120,7 +120,13 @@ selector.onchange = chart("distribution", stances, (plot, visible) => {
 chart("matrix", labs, (plot, visible) => {
     const table = add(plot, "table");
     const head = add(add(table, "thead"), "tr");
-    for (const v of ["Model", ...variants]) add(head,"th",title(v)).scope = "col";
+    add(head, "th", "Model").scope = "col";
+    for (const v of variants) {
+        const header = add(head, "th", title(v));
+        header.scope = "col";
+        header.title = prompts[v];
+        header.setAttribute("aria-label", title(v) + ": " + prompts[v]);
+    }
     const body = add(table, "tbody");
     for (const m of models.filter(m => visible.has(m.lab))) {
         const row = add(body, "tr");
@@ -170,3 +176,87 @@ for (const section of document.querySelectorAll(".note")) {
     const source = add(section.parentElement, "p", "Source: Consistency Checker, Stage 1 · ", "source");
     add(source, "a", "Download data").href = "#data";
 }
+
+let answersRequest;
+async function showAnswers(panel, model, variant) {
+    panel.dataset.state = "loading";
+    panel.textContent = "Loading answers…";
+    try {
+        answersRequest ??= fetch("data/answers.json").then(response => {
+            if (!response.ok) throw Error("Answers unavailable");
+            return response.json();
+        });
+        const rows = (await answersRequest)
+            .filter(r => r.model_id === model.name && r.variant === variant && r.status === "included")
+            .sort((a, b) => a.repeat_idx - b.repeat_idx);
+        if (rows.length !== sum(model.counts[variant])) throw Error("Incomplete answers");
+        panel.replaceChildren();
+        rows.forEach((row, i) => {
+            add(panel, "strong", "Answer " + (i + 1) + " · " + title(row.effective_stance));
+            add(panel, "p", row.answer);
+        });
+        panel.dataset.state = "loaded";
+    } catch {
+        answersRequest = null;
+        panel.dataset.state = "failed";
+        panel.textContent = "Couldn’t load answers. ";
+        add(panel, "a", "Download the data").href = "#data";
+    }
+}
+
+function modelResponse(parent, model, variant) {
+    const row = add(parent, "article");
+    const info = add(row, "div");
+    const name = add(info, "h4");
+    tint(add(name, "span", "", "dot"), model.lab);
+    name.append(model.name);
+    const counts = model.counts[variant];
+    const n = sum(counts);
+    if (!n) {
+        add(row, "p", "No included answers.");
+        return;
+    }
+    const stance = model.majority[variant];
+    const badge = add(info, "span", stance ? title(stance) : "?", "cell badge " + (stance || "split"));
+    if (stance) tint(badge, stance);
+    else badge.setAttribute("aria-label", "No majority");
+    const votes = stances.filter(s => counts[s]);
+    const tally = votes.length === 1 ? n + "/" + n + " " + votes[0]
+        : votes.map(s => counts[s] + " " + s).join(" · ");
+    add(info, "span", tally, "tally");
+    const body = add(row, "div");
+    add(body, "p", model.excerpts[variant]);
+    const details = add(body, "details");
+    add(details, "summary", "Read all " + n + (n === 1 ? " answer" : " answers"));
+    const panel = add(details, "div", "", "answers");
+    details.ontoggle = () => {
+        const state = panel.dataset.state;
+        if (!details.open || state === "loading" || state === "loaded") return;
+        return showAnswers(panel, model, variant);
+    };
+}
+
+function walkthrough() {
+    const section = document.querySelector("#walkthrough");
+    const choices = section.querySelector(".choices");
+    const [prev, next] = section.querySelectorAll(".steps button");
+    const responses = section.querySelector(".responses");
+    let current;
+    const buttons = variants.map((v, i) => {
+        const button = add(choices, "button", title(v));
+        button.onclick = () => select(i);
+        return button;
+    });
+    function select(index) {
+        current = (index + variants.length) % variants.length;
+        const variant = variants[current];
+        buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === current));
+        section.querySelector("h3").textContent = prompts[variant];
+        responses.replaceChildren();
+        for (const model of models) modelResponse(responses, model, variant);
+    }
+    prev.onclick = () => select(current - 1);
+    next.onclick = () => select(current + 1);
+    select(Math.max(0, variants.indexOf("plain")));
+}
+walkthrough();
