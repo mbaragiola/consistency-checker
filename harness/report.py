@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .backends import redact_text
-from .config import QuestionSpec, parse_saved_variant
+from .config import ModelSpec, QuestionSpec, parse_saved_variant
 from .db import (
     PUBLISHED_RUNS_SQL, get_call_attempts, get_latest_run_id, get_run_counts, get_run_record,
     validate_run_id,
@@ -20,7 +20,7 @@ from .scoring import (
     score_unscored_rows,
 )
 
-LABS = {"claude": "Anthropic", "codex": "OpenAI", "agy": "Google", "grok": "xAI"}
+from .stage2_report import LABS, markdown, select_reports
 
 CoverageRows = list[tuple[str, int, int, str, str]]
 
@@ -504,6 +504,26 @@ def load_report_data(
     return rows, records, attempts
 
 
+STAGE2_START = b"<!-- BEGIN STAGE 2 -->"
+STAGE2_END = b"<!-- END STAGE 2 -->"
+
+
+def refresh_results(path: Path, section: str) -> None:
+    """Replace only the generated block, preserving surrounding bytes and line endings."""
+    original = path.read_bytes()
+    prefix, start, rest = original.partition(STAGE2_START)
+    if start:
+        _, end, suffix = rest.partition(STAGE2_END)
+        if not end or original.count(STAGE2_START) != 1 or original.count(STAGE2_END) != 1:
+            raise ValueError("Invalid Stage 2 delimiters in RESULTS.md")
+    elif STAGE2_END in original:
+        raise ValueError("Missing Stage 2 start delimiter in RESULTS.md")
+    else:
+        prefix = original + (b"" if original.endswith(b"\n\n") else b"\n")
+        suffix = b"\n"
+    path.write_bytes(prefix + STAGE2_START + section.encode("utf-8") + STAGE2_END + suffix)
+
+
 def generate_report(
     *,
     conn: sqlite3.Connection,
@@ -512,6 +532,7 @@ def generate_report(
     reports_dir: Path = Path("reports"),
     rescore: bool = False,
     published: bool = False,
+    models: list[ModelSpec] | None = None,
 ) -> tuple[str, Path, Path]:
     if published:
         run_id = "all"
@@ -561,6 +582,11 @@ def generate_report(
         agg=agg,
     )
 
+    section = markdown(select_reports(conn, question.id, rows), models)
+    md_text += section
+    results = reports_dir.parent / "RESULTS.md"
+    if published and results.is_file():
+        refresh_results(results, section)
     reports_dir.mkdir(parents=True, exist_ok=True)
     run_path = reports_dir / f"stage1-{rid}.md"
     latest_path = reports_dir / "latest.md"

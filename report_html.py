@@ -1,9 +1,10 @@
-"""Build the offline Stage 1 report and public response exports."""
+"""Build the offline report and public response exports."""
 from __future__ import annotations
 
 import argparse
 import csv
 import json
+import os
 import re
 import shutil
 import socket
@@ -15,6 +16,7 @@ from html import escape
 from pathlib import Path
 from string import Template
 
+from harness import stage2_report
 from harness.backends import redact_text
 from harness.config import load_config
 from harness.db import open_readonly_db
@@ -54,6 +56,48 @@ def scrub(text: str) -> str:
     return SESSION.sub("[session]", text)
 
 
+# Quoted assignments have an explicit end. Prose, Markdown and unquoted
+# paths with spaces are ambiguous, so suppress the remainder of that line.
+_CONFIG_KEY = r"(?<![a-z0-9])(?:CLAUDE_CONFIG_DIR|--claude-config-dir)(?![a-z0-9])"
+_CONFIG = re.compile(
+    rf"""(?ix)
+    (?P<quote>["'`]) {_CONFIG_KEY} (?:\s*[=:]\s*|\s+) [^\r\n]*? (?P=quote)
+    |
+    {_CONFIG_KEY} ["'`]* (?:\s* [=:] \s* | \s+)
+    (?:
+        "(?:\\.|[^"\\])*" | '(?:\\.|[^'\\])*' | `[^`]*`
+        | “[^”]*” | ‘[^’]*’
+    )
+    |
+    {_CONFIG_KEY} (?:[ \t]* [=:] \s*)? [^\r\n]*
+    """
+)
+
+
+def config_paths(directories=()):
+    # Routing paths are intentionally absent from the database. Accept the
+    # active environment and any additional profiles used in previous runs.
+    paths = set()
+    for directory in (*directories, os.environ.get("CLAUDE_CONFIG_DIR")):
+        if directory:
+            expanded = os.path.expanduser(directory)
+            paths.add(os.path.abspath(expanded))
+            if os.path.isabs(expanded):
+                paths.add(expanded)
+    return sorted(paths, key=len, reverse=True)
+
+
+def scrub_stage2(row, *, claude_config_dirs=()):
+    if row["self_report"]:
+        text = _CONFIG.sub("[redacted]", row["self_report"])
+        for path in config_paths(claude_config_dirs):
+            text = text.replace(path, "[path]")
+        row = dict(row, self_report=text)
+    # Keep the grouping key private until the shared alias assignment.
+    return {k: scrub(v) if isinstance(v, str) and k != "stage2_run_id" else v
+            for k, v in row.items()}
+
+
 def public_row(row):
     status = answer_status(row)
     data = {key: row.get(key) for key in FIELDS}
@@ -67,10 +111,14 @@ def public_row(row):
 
 def export_answers(out, rows):
     records = [public_row(row) for row in rows]
-    (out / "answers.json").write_text(
+    export_records(out, "answers", FIELDS, records)
+
+
+def export_records(out, name, fields, records):
+    (out / f"{name}.json").write_text(
         json.dumps(records, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    with (out / "answers.csv").open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=FIELDS, lineterminator="\n", quoting=csv.QUOTE_ALL)
+    with (out / f"{name}.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fields, lineterminator="\n", quoting=csv.QUOTE_ALL)
         writer.writeheader()
         for record in records:
             # Prevent spreadsheet applications from interpreting answers as formulas.
@@ -78,7 +126,7 @@ def export_answers(out, rows):
                              else v for k, v in record.items()})
 
 
-def read_results(db, run, question, *, published=False):
+def read_results(db, run, question, *, published=False, include_stage2=False, claude_config_dirs=()):
     source = open_readonly_db(db)
     if source is None:
         raise ValueError("Database not found.")
@@ -88,7 +136,11 @@ def read_results(db, run, question, *, published=False):
         rows, records, attempts = load_report_data(conn, question, run, published=published)
         if not rows:
             raise ValueError("No Stage 1 answers for this run and question.")
-    return rows, list(records.values()), sum(a["kind"] == "judge" for a in attempts)
+        result = rows, list(records.values()), sum(a["kind"] == "judge" for a in attempts)
+        if include_stage2:
+            reports = stage2_report.select_reports(conn, question.id, rows)
+            return *result, [scrub_stage2(r, claude_config_dirs=claude_config_dirs) for r in reports]
+        return result
 
 
 def answer_excerpt(rows, majority):
@@ -166,7 +218,7 @@ def summary_table(metrics):
     return "\n".join(lines)
 
 
-def render(cfg, question, rows, records, attempts):
+def render(cfg, question, rows, records, attempts, stage2=()):
     saved = resolve_report_question(records, question.id, rows)
     metrics, data = chart_data(rows, question, saved.contradiction_pair)
     total = metrics["overall"]
@@ -201,6 +253,7 @@ def render(cfg, question, rows, records, attempts):
               "comparison can span different settings or dates." if len(records) > 1 else
               "This selection covers one run.")
     # Serialize as inert text, without script terminators or raw model responses.
+    data["stage2"] = stage2_report.summarize(stage2, cfg.models)
     encoded = json.dumps(data, ensure_ascii=False).replace("<", r"\u003c")
     if total["n_missing"]:
         warning += f"<aside>Missing responses excluded: {total['n_missing']}</aside>"
@@ -222,19 +275,25 @@ def render(cfg, question, rows, records, attempts):
         unknown=unknown, pooled=pooled, judge=judge,
         errors=total["n_err"], tools=total["n_tool_assisted"],
         table=summary_table(metrics), data=encoded,
+        stage2_design=escape(stage2_report.DESIGN), stage2_note=escape(stage2_report.CAVEAT),
+        stage2_status="".join(f"<aside><strong>{escape(r['run'])}</strong> {escape(r['status'])}</aside>"
+                              for r in data["stage2"]) or "<p><b>Status — not run yet.</b></p>",
         prompts="".join(f"<div><dt>{escape(v.title())}</dt><dd>{escape(data['prompts'][v])}</dd></div>"
                         for v in data["variants"]),
     )
 
 
-def generate(db: Path, run: str, out: Path, *, published=False):
+def generate(db: Path, run: str, out: Path, *, published=False, claude_config_dirs=()):
     cfg = load_config(ROOT / "models.toml")
     question = cfg.get_question()
-    rows, records, attempts = read_results(db, run, question, published=published)
-    page = render(cfg, question, rows, records, attempts)
+    rows, records, attempts, reports = read_results(db, run, question, published=published,
+                                                     include_stage2=True, claude_config_dirs=claude_config_dirs)
+    page = render(cfg, question, rows, records, attempts, reports)
     for folder in ("assets", "data"):
         (out / folder).mkdir(parents=True, exist_ok=True)
     export_answers(out / "data", rows)
+    public = [r for _, group in stage2_report.public_runs(reports, cfg.models) for r in group]
+    export_records(out / "data", "stage2", stage2_report.FIELDS, public)
     for name in ("report.css", "report.js"):
         shutil.copyfile(ASSETS / name, out / "assets" / name)
     (out / "index.html").write_text(page, encoding="utf-8")
@@ -248,10 +307,13 @@ if __name__ == "__main__":
     selection.add_argument("--run", default="all", help="Run ID or all (default)")
     selection.add_argument("--published", action="store_true",
                            help="Only full comparison runs (stage1-r* and release-*).")
+    parser.add_argument("--claude-config-dir", action="append", default=[], metavar="PATH",
+                        help="Also redact this Claude directory from Stage 2 replies (repeatable).")
     parser.add_argument("--out", type=Path, default=Path("docs"))
     args = parser.parse_args()
     try:
-        generate(args.db, args.run, args.out, published=args.published)
+        generate(args.db, args.run, args.out, published=args.published,
+                 claude_config_dirs=args.claude_config_dir)
     except (OSError, ValueError, sqlite3.Error) as exc:
         parser.error(scrub(str(exc)))
     print(f"Wrote {args.out / 'index.html'} and scrubbed CSV and JSON exports.")

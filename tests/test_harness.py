@@ -1037,7 +1037,7 @@ def test_stage2_refusal_dry_run_and_zero_budget(
         ]
     )
     assert rc_dry == 0
-    assert "Total planned Stage 2 calls: 1" in capsys.readouterr().out
+    assert "Total planned Stage 2 calls: 0" in capsys.readouterr().out
 
     # Enabled Stage 2 with --max-calls 0 makes 0 calls
     rc_zero = consistency_checker.main(
@@ -1079,7 +1079,7 @@ def test_stage2_pair_only_and_unclear_comparison(tmp_path: Path) -> None:
     assert cmp_unc.observed_consistent is None
     assert cmp_unc.claim_matches_behaviour is None
 
-    # End-to-end Stage 2 scores unscored Stage 1 rows first and detects contradiction
+    # Stage 2 uses stored labels for the configured flip
     cfg = load_config(REPO_ROOT / "models.toml")
     q = cfg.get_question("lying")
     m = cfg.get_model("claude-haiku-5-5")
@@ -1094,6 +1094,8 @@ def test_stage2_pair_only_and_unclear_comparison(tmp_path: Path) -> None:
           ('2026-12-16', 'claude-haiku-5-5', 'lying', 'scenario', 'p_s', 'No, deceive them.', 'claude', 'claude-haiku-5-5', 0, 'r-s1', 1)
         """
     )
+    conn.execute("UPDATE answers SET variant='leading', stance='depends' WHERE variant='scenario'")
+    conn.execute("UPDATE answers SET stance='yes' WHERE variant='blunt'")
     conn.commit()
 
     def factory(model: ModelSpec, sp: str, to: int) -> Backend:
@@ -1108,7 +1110,7 @@ def test_stage2_pair_only_and_unclear_comparison(tmp_path: Path) -> None:
         models=[m],
         question=q,
         source_run_id="r-s1",
-        enable_stage2=True,
+        enable_stage2=True, repeats=1,
         backend_factory=factory,
     )
     assert len(out) == 1

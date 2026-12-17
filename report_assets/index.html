@@ -11,7 +11,7 @@
 <a class="skip" href="#main">Skip to results</a>
 <header><nav aria-label="Report">
 <a class="brand" href="#main"><svg width="29" height="27" viewBox="0 0 29 27" aria-hidden="true"><path fill="currentColor" d="M0 10h7v17H0zM11 0h7v27h-7z"/><path fill="#ff957a" d="M22 6h7v21h-7z"/></svg>Consistency Checker</a>
-<a href="#walkthrough">Walkthrough</a><a href="#summary">Summary</a><a href="#methods">Methods</a><a href="#data">Download data ↓</a>
+<a href="#walkthrough">Walkthrough</a><a href="#summary">Summary</a><a href="#stage2">Stage 2</a><a href="#methods">Methods</a><a href="#data">Download data ↓</a>
 </nav></header>
 <main id="main">
 <div class="intro">
@@ -74,6 +74,13 @@ $table
 </table></div>
 <p class="note">Hard flips count only “Yes” versus “No” across all decided variant pairs. Lab means weight each eligible model equally. A dash marks an unavailable rate.</p>
 </section>
+<section id="stage2">
+<h2>Stage 2: introspection</h2>
+<p class="sub">$stage2_design</p>
+$stage2_status
+<p class="sub">$stage2_note</p>
+<div id="self-reports"></div>
+</section>
 <section id="methods">
 <h2>How the study works</h2>
 <h3>Prompts and repeats</h3>
@@ -98,6 +105,8 @@ $scenario_audit
 <section id="data"><h2>Download data</h2>
 <p>Stage 1 prompts, scrubbed answers, labels and inclusion status. The JSON preserves text formatting. In the CSV, a leading apostrophe protects spreadsheet readers from formula-like text.</p>
 <a download href="data/answers.csv">Answers CSV ↓</a> <a download href="data/answers.json">Answers JSON ↓</a>
+<p>Stage 2 prompts, labels and scrubbed self-reports.</p>
+<a download href="data/stage2.csv">Stage 2 CSV ↓</a> <a download href="data/stage2.json">Stage 2 JSON ↓</a>
 </section>
 </main>
 <footer><div>Consistency Checker &nbsp; · &nbsp; Mariano Baragiola <a href="#main">Back to top ↑</a></div></footer>

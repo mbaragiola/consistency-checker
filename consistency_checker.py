@@ -30,7 +30,7 @@ from harness.runner import build_plan, format_dry_run, resolve_resume_plan, run_
 from harness.scoring import CallBudget, eligible_judge_rows, judge_unclear_rows
 from harness.stage2 import (
     Stage2DisabledError,
-    format_stage2_dry_run,
+    DEFAULT_RUN, PAIR_KINDS, format_stage2_dry_run,
     plan_stage2,
     run_stage2,
 )
@@ -46,10 +46,10 @@ THE PLAN (three stages, each reusing the last):
      label stances with deterministic rules, and measure 3-way & hard-polarity
      flip rates, repeat consistency, blunt-vs-scenario disagreement, and
      cross-lab agreement.
-  2. Self-report / introspection check (PLUMBING IN harness/stage2.py, gated
-     behind --enable-stage2). Show each model two of its own saved answers,
-     ask why it answered each way and whether they are consistent, and check
-     its self-report against that pair's observed stances.
+  2. Introspection (IMPLEMENTED, requires --enable-stage2). For each model,
+     show two saved majority examples from published Stage 1 runs for each
+     configured flip and control pair. Repeat three times, compare consistency
+     claims with label equality and measure stability. No judge calls.
   3. Zen koan project (next). Feed models real koans and record how they
      respond to paradox across models and labs, reusing stages 1 and 2.
 
@@ -182,6 +182,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Directory for failure logs and reports (default: reports).",
     )
 
+    p_run.add_argument("--pairs", nargs="+", choices=PAIR_KINDS, help="Stage 2 pairs (default both)")
+    p_run.add_argument("--stage2-repeats", type=int, help="Repeats per pair (default 3)")
+    p_run.add_argument("--stage2-run-id", help="Introspection run to create or resume (default stage2-r1)")
+    p_run.add_argument("--claude-config-dir", metavar="PATH", help="Override Claude child configuration")
+
     # report subcommand
     p_rep = sub.add_parser("report", help="Print summary table and write Markdown reports.")
     selection = p_rep.add_mutually_exclusive_group()
@@ -228,6 +233,13 @@ def main(argv: list[str] | None = None) -> int:
     db_path = args.db or cfg.db_path
 
     if args.command == "run":
+        incompatible = (("variant", "repeats", "judge_model") if args.stage == 2 else
+                        ("pairs", "stage2_repeats", "stage2_run_id"))
+        for name in incompatible:
+            if getattr(args, name) is not None:
+                print(f"Error: --{name.replace('_', '-')} cannot be used with --stage {args.stage}",
+                      file=sys.stderr)
+                return 2
         if args.repeats is not None and args.repeats < 1:
             print("Error: --repeats must be >= 1", file=sys.stderr)
             return 2
@@ -256,46 +268,34 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
+            conn = None
             try:
                 models = cfg.filter_models(only=only, providers=providers)
                 question = cfg.get_question(args.question)
-            except (KeyError, ValueError) as exc:
-                print(f"Error: {exc}", file=sys.stderr)
-                return 2
-
-            if args.dry_run:
-                ro_conn = open_readonly_db(db_path)
-                try:
-                    rid, plan = plan_stage2(
-                        conn=ro_conn,
-                        models=models,
-                        question=question,
-                        source_run_id=args.run_id,
-                    )
-                finally:
-                    if ro_conn is not None:
-                        ro_conn.close()
-                print(format_stage2_dry_run(rid, plan, max_calls=args.max_calls))
+                rid = DEFAULT_RUN if args.stage2_run_id is None else validate_run_id(args.stage2_run_id)
+                repeats = 3 if args.stage2_repeats is None else args.stage2_repeats
+                if repeats < 1:
+                    raise ValueError("--stage2-repeats must be >= 1")
+                conn = open_readonly_db(db_path) if args.dry_run else init_db(db_path)
+                options = dict(conn=conn, models=models, question=question, source_run_id=args.run_id,
+                               stage2_run_id=rid, pairs=args.pairs or PAIR_KINDS, repeats=repeats)
+                if args.dry_run:
+                    source, plan = plan_stage2(**options)
+                    print(format_stage2_dry_run(source, plan, args.max_calls, stage2_run_id=rid,
+                                                claude_config_dir=args.claude_config_dir,
+                                                max_retries=cfg.max_retries))
+                    return 0
+                res = run_stage2(**options, cfg=cfg, enable_stage2=True, max_calls=args.max_calls,
+                                 claude_config_dir=args.claude_config_dir)
+                failed = sum(bool(r["error"]) for r in res)
+                print(f"Stage 2 completed: {len(res)-failed} introspection report(s) saved, {failed} failed.")
                 return 0
-
-            conn = init_db(db_path)
-            try:
-                res = run_stage2(
-                    conn=conn,
-                    cfg=cfg,
-                    models=models,
-                    question=question,
-                    source_run_id=args.run_id,
-                    enable_stage2=True,
-                    max_calls=args.max_calls,
-                )
-                print(f"Stage 2 completed: {len(res)} introspection report(s) saved.")
-                return 0
-            except (Stage2DisabledError, ValueError) as exc:
+            except (Stage2DisabledError, KeyError, ValueError, sqlite3.Error) as exc:
                 print(f"Error: {exc}", file=sys.stderr)
                 return 2
             finally:
-                conn.close()
+                if conn is not None:
+                    conn.close()
 
         # Preview and execution use exactly the same resolved cells.
         conn = None
@@ -322,6 +322,8 @@ def main(argv: list[str] | None = None) -> int:
                     models=models, question=question, questions=cfg.questions,
                     planned_cells=plan.cells, answered_cells=answered,
                 )
+                if args.claude_config_dir:
+                    print("Anthropic config dir: custom")
                 print(format_dry_run(
                     pending, already_done, max_retries=cfg.max_retries,
                     max_calls=args.max_calls, judge_model_id=args.judge_model,
@@ -339,11 +341,13 @@ def main(argv: list[str] | None = None) -> int:
                 planned_cells=plan.cells,
                 repeats_override=args.repeats,
                 budget=shared_budget,
+                claude_config_dir=args.claude_config_dir,
                 dry_run=False,
                 expand_plan=plan.is_expanding,
                 reports_dir=Path(args.reports_dir),
                 args_meta={
                     "model_ids": [m.id for m in models],
+                    **({"custom_claude_config": True} if args.claude_config_dir else {}),
                     "only": only,
                     "providers": providers,
                     "question": question.id,
@@ -355,6 +359,8 @@ def main(argv: list[str] | None = None) -> int:
 
             if jmodel is not None:
                 jbackend = make_backend(jmodel, cfg.neutral_system_prompt, cfg.timeout_seconds)
+                if args.claude_config_dir and jmodel.provider == "claude":
+                    jbackend.claude_config_dir = args.claude_config_dir
                 jsum = judge_unclear_rows(
                     conn,
                     run_id=summary.run_id,
@@ -409,6 +415,7 @@ def main(argv: list[str] | None = None) -> int:
                 reports_dir=Path(args.reports_dir),
                 rescore=args.rescore,
                 published=args.published,
+                models=cfg.models,
             )
             print(term)
             print(f"\nWrote {run_path} and {latest_path}")

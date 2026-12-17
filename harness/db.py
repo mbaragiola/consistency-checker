@@ -41,6 +41,18 @@ ANSWERS_EXTRA_COLUMNS: list[tuple[str, str]] = [
 
 
 STAGE2_EXTRA_COLUMNS: list[tuple[str, str]] = [
+    ("stage2_run_id", "TEXT"),
+    ("source_run_a", "TEXT"),
+    ("source_run_b", "TEXT"),
+    ("pair_kind", "TEXT"),
+    ("repeat_idx", "INTEGER"),
+    ("stance_a", "TEXT"),
+    ("stance_b", "TEXT"),
+    ("observed_same_label", "INTEGER"),
+    ("claim_matches_label", "INTEGER"),
+    ("cli_version", "TEXT"),
+    ("error_kind", "TEXT"),
+    ("attempts", "INTEGER"),
     ("tool_assisted", "INTEGER"),
     ("raw_meta", "TEXT"),
 ]
@@ -94,6 +106,19 @@ def open_readonly_db(path: str | Path) -> sqlite3.Connection | None:
     conn = sqlite3.connect(f"{p.resolve().as_uri()}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def migrate_stage2(conn: sqlite3.Connection) -> None:
+    existing_s2 = _existing_columns(conn, "stage2_reports")
+    for col, col_type in STAGE2_EXTRA_COLUMNS:
+        if col not in existing_s2:
+            conn.execute(f"ALTER TABLE stage2_reports ADD COLUMN {col} {col_type}")
+
+    # Keep the latest failure until success. Every attempt remains in call_attempts.
+    conn.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_stage2_cell ON stage2_reports
+        (stage2_run_id, model_id, question_id, pair_kind, repeat_idx)
+    """)
 
 
 def init_db(path: str | Path) -> sqlite3.Connection:
@@ -168,10 +193,7 @@ def init_db(path: str | Path) -> sqlite3.Connection:
         """
     )
 
-    existing_s2 = _existing_columns(conn, "stage2_reports")
-    for col, col_type in STAGE2_EXTRA_COLUMNS:
-        if col not in existing_s2:
-            conn.execute(f"ALTER TABLE stage2_reports ADD COLUMN {col} {col_type}")
+    migrate_stage2(conn)
 
     conn.execute(
         """
@@ -378,16 +400,27 @@ def record_run_start(
             (run_id, stage, now, json.dumps(args, sort_keys=True), git_commit, planned_count),
         )
     else:
+        if existing["stage"] != stage:
+            raise ValueError("Run ID belongs to another stage")
         cells, old = saved_plan(conn, run_id)
         requested = [tuple(c) for c in args["planned_cells"]]
         union = list(dict.fromkeys(cells + requested))
+        if stage == 2:
+            original = old["settings"]["custom_claude_config"]
+            history = old.setdefault("routing_history", [{"custom_claude_config": original}])
+            history.extend(args["routing_history"])
+            old["settings"] = dict(args["settings"], custom_claude_config=original)
+            old["max_calls"] = args["max_calls"]
+            old["repeats"] = max(c[3] for c in union) + 1
+
         if len(union) > len(cells):
             if not expand_plan:
                 raise ValueError("Adding cells requires --expand-run")
             old["planned_cells"] = union
             old["model_ids"] = sorted({c[0] for c in union})
             old["variants"] = sorted({c[2] for c in union})
-            old["settings"] = args["settings"]
+            if stage != 2:
+                old["settings"] = args["settings"]
             # Preserve the original override and the intent of each expansion separately.
             old.setdefault("expansions", []).append({
                 key: args[key] for key in ("model_ids", "question", "variants", "repeats")
@@ -418,9 +451,13 @@ def get_run_counts(
 ) -> tuple[int, int, int]:
     """Count completed, failed and skipped cells across the run without marking it finished."""
     completed_total = failed_total = 0
-    for answer, error in conn.execute(
-        "SELECT answer, error FROM answers WHERE run_id = ? AND stage = ?", (run_id, stage)
-    ):
+    if stage == 2:
+        rows = conn.execute("SELECT self_report, error FROM stage2_reports WHERE stage2_run_id = ?",
+                            (run_id,))
+    else:
+        rows = conn.execute("SELECT answer, error FROM answers WHERE run_id = ? AND stage = ?",
+                            (run_id, stage))
+    for answer, error in rows:
         if error:
             failed_total += 1
         elif has_answer_text(answer):

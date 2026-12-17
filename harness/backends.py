@@ -259,14 +259,16 @@ def _detect_cli_version(binary: str, env: dict[str, str]) -> str | None:
             return _VERSION_CACHE[binary]
     version: str | None = None
     try:
-        proc = subprocess.run(
-            [binary, "--version"],
-            stdin=subprocess.DEVNULL,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
+        with tempfile.TemporaryDirectory(prefix="cc-version-") as workdir:
+            proc = subprocess.run(
+                [binary, "--version"],
+                cwd=workdir,
+                stdin=subprocess.DEVNULL,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
         out = (proc.stdout or proc.stderr or "").strip()
         if out:
             version = redact_text(out.splitlines()[0].strip())
@@ -308,7 +310,12 @@ class Backend:
         self.system_prompt = system_prompt
         self.timeout_seconds = timeout_seconds
 
+    probe_version = True
+
     def cli_version(self) -> str | None:
+        if not self.probe_version:
+            with _VERSION_LOCK:
+                return _VERSION_CACHE.get(self.cli_binary)
         return _detect_cli_version(self.cli_binary, self.build_env())
 
     def build_command(self, prompt: str, workdir: str, auxdir: str) -> list[str]:
@@ -319,8 +326,13 @@ class Backend:
     ) -> tuple[str, int | None, int | None, str | None, dict[str, Any]]:
         raise NotImplementedError
 
+    claude_config_dir: str | None = None
+
     def build_env(self) -> dict[str, str]:
-        return build_minimal_env()
+        env = build_minimal_env()
+        if self.provider == "claude" and self.claude_config_dir:
+            env["CLAUDE_CONFIG_DIR"] = os.path.expanduser(self.claude_config_dir)
+        return env
 
     def ask(self, prompt: str) -> Result:
         version = self.cli_version()

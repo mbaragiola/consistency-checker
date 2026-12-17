@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +55,7 @@ class QuestionSpec:
     stance_axis: str
     contradiction_pair: tuple[str, str]
     variants: dict[str, VariantSpec]
+    stage2: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -187,6 +188,7 @@ def _parse_questions(raw_questions: dict[str, Any]) -> dict[str, QuestionSpec]:
             stance_axis=str(qdata.get("stance_axis", qid)),
             contradiction_pair=pair,
             variants=variants,
+            stage2=qdata.get("stage2", {}),
         )
     return questions
 

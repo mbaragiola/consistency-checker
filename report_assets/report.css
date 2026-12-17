@@ -139,3 +139,9 @@ footer div{min-height:90px;font-size:.87rem}
  nav{display:grid;grid-template-columns:1fr 1fr}
  .brand{grid-column:1/-1}
 }
+#stage2{overflow-wrap:anywhere}
+.breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));gap:14px;margin:16px 0;font-size:.88rem}
+.breakdown>div{border-top:3px solid var(--color);padding-top:8px}
+.pair-label{color:var(--color);font-size:.88rem}
+#self-reports p+p{margin-top:8px}
+.verbatim{white-space:pre-wrap;background:var(--paper);padding:14px;margin-top:8px}

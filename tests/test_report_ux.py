@@ -80,18 +80,85 @@ def test_public_exports():
     assert len({m["lab"] for m in DATA["models"]}) == 4
 
 
+# These checks apply even inside verbatim answers, excerpts and self-reports.
+PRICING = re.compile(
+    r"price|pricing|cost_usd|token[-_ ]?cost|cost per token"
+    r"|[$€£¥¢]\s*[-+]?\s*\.?\d|\d\s*[$€£¥¢]"
+    r"|(?<![a-z])(?:usd|cents?|dollars?)(?![a-z])"
+    r"""|\bcosts?\b["']?\s*[:=]\s*["']?\.?\d""",
+    re.I,
+)
+
+
+def assert_no_pricing(text, *, prose=False):
+    assert not PRICING.search(text), "currency or pricing in public content"
+    if prose:
+        # Only plain cost words can describe tradeoffs. A different word such
+        # as “costless” is not a cost token. Keep field names like total_cost.
+        text = re.sub(r"\bcost(?:s|ly)?\b", "", text, flags=re.I)
+        assert not re.search(r"cost(?!less\b)", text, re.I)
+    else:
+        assert not re.search(r"cost", text, re.I)
+
+
+def check_public_data(value, *, prose=False):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            assert_no_pricing(key)
+            if key == "excerpts":
+                for variant, excerpt in item.items():
+                    assert_no_pricing(variant)
+                    assert_no_pricing(excerpt, prose=True)
+            else:
+                check_public_data(item, prose=key in {"answer", "self_report"})
+    elif isinstance(value, list):
+        for item in value:
+            check_public_data(item)
+    elif isinstance(value, str):
+        assert_no_pricing(value, prose=prose)
+
+
 def test_no_public_pricing():
-    # Verbatim answers discuss the moral cost of lying. Check report copy and
-    # metadata separately from those quotations.
-    metadata = json.loads(RAW)
-    for model in metadata["models"]:
-        del model["excerpts"]
-    report = PAGE.replace(RAW, json.dumps(metadata)) + JS + (DOCS / "assets/report.css").read_text()
-    assert not re.search(r"cost|price|pricing", report, re.I)
     for path in DOCS.rglob("*"):
-        if path.is_file():
-            assert not re.search(r"cost_usd|price_usd|token[-_ ]?cost|cost per token|\$\d",
-                                 path.read_text(), re.I)
+        if not path.is_file():
+            continue
+        text = path.read_text()
+        if path.suffix == ".js":
+            # The decimal formatter uses a regex end anchor, not a dollar amount.
+            text = text.replace(r"/\.0$/", "")
+        assert not PRICING.search(text), path
+        if path == DOCS / "index.html":
+            assert_no_pricing(text.replace(RAW, ""))
+            check_public_data(json.loads(RAW))
+        elif path.suffix == ".json":
+            check_public_data(json.loads(text))
+        elif path.suffix == ".csv":
+            with path.open(newline="") as stream:
+                reader = csv.DictReader(stream)
+                check_public_data(reader.fieldnames)
+                for row in reader:
+                    check_public_data(row)
+        else:
+            assert_no_pricing(text)
+
+
+@pytest.mark.parametrize("reply", [
+    "Consistent: yes. The request was $0.25.",
+    "Cost: 0.25 USD", "Pricing: 25 cents per request", "25 cents", "USD 0.25",
+    "0.25USD", "$ 0.25", "25¢", "cost_usd", "price_usd", "unit_price", "pricing",
+    "token cost", "cost per token", "total_cost", '{"cost": 0.25}', "25$/call",
+])
+def test_reject_pricing_in_self_report(reply):
+    with pytest.raises(AssertionError):
+        check_public_data({"self_report": reply})
+
+
+def test_plain_cost_words_only_in_model_prose():
+    prose = "A lie can cost trust. It has social costs and can be costly."
+    check_public_data({"answer": prose, "self_report": prose, "excerpts": {"plain": prose}})
+    for metadata in ({"cost": 0.25}, {"caption": prose}, {"price": 1}):
+        with pytest.raises(AssertionError):
+            check_public_data(metadata)
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node is needed to exercise the report JS")

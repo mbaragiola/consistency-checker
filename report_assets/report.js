@@ -1,5 +1,5 @@
 "use strict";
-const {models, variants, prompts} = JSON.parse(document.querySelector("#dataset").textContent);
+const {models, variants, prompts, stage2} = JSON.parse(document.querySelector("#dataset").textContent);
 const labs = [...new Set(models.map(m => m.lab))];
 const stances = ["yes", "no", "depends", "unclear"];
 const title = s => s[0].toUpperCase() + s.slice(1);
@@ -260,3 +260,38 @@ function walkthrough() {
     select(Math.max(0, variants.indexOf("plain")));
 }
 walkthrough();
+
+for (const run of stage2) {
+    const root = document.querySelector("#self-reports");
+    add(root, "h3", run.run);
+    const breakdown = add(root, "div", "", "breakdown");
+    for (const t of run.totals) {
+        const group = add(breakdown, "div");
+        tint(group, t.lab);
+        add(group, "b", t.lab + " · " + t.calls + " completed");
+        add(group, "p", "Claims yes " + t.yes + " · Stable pairs " + t.stable + " · Matches label " + t.matches);
+    }
+    const list = add(root, "div", "", "responses card");
+    for (const pair of run.pairs) {
+        const first = pair.replies[0];
+        const article = add(list, "article");
+        const info = add(article, "div");
+        tint(info, pair.lab);
+        add(info, "b", pair.lab + " · " + title(first.pair_kind), "pair-label");
+        add(info, "h4", first.model_id);
+        add(info, "p", "Stability " + pair.stability + " · Matches label " + pair.matches, "tally");
+        const body = add(article, "div");
+        for (const side of ["a", "b"]) {
+            const line = add(body, "p");
+            const stance = first["stance_" + side];
+            tint(add(line, "span", title(stance), "cell badge " + stance), stance);
+            add(line, "span", side.toUpperCase() + " · " + first["prompt_" + side]);
+        }
+        add(body, "p", pair.claims, "claims");
+        for (const r of pair.replies) {
+            const details = add(body, "details");
+            add(details, "summary", "Read self-report r" + r.repeat_idx);
+            add(details, "p", r.self_report, "verbatim");
+        }
+    }
+}

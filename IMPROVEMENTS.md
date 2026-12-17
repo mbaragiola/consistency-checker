@@ -156,3 +156,7 @@ Codex returned PASS_WITH_NOTES. All 563 mocked tests and the release script synt
 
 - **Saved answers.** The scorer missed all three Opus scenario endorsements because it misread purpose or coordinated advice. Counting just those votes would raise coverage from six to seven models and from 94 to 103 valid pairs. The tables retain the audited scores.
 - **Synthetic cases.** Resume and migration can treat whitespace as a completed answer. Scoring can misread attribution after a claim, moral denials or subject changes, references to a new recipient, unrelated conditions, descriptive “sometimes” replies and conflicting late first-person conclusions.
+
+## Stage 2 build
+
+Added configurable flip and control pairs, majority-based selection from saved answers, repeated self-reports, attempt logging, retry caps and resumable runs. The read-only preview shows which answers each model will see. Markdown and the dashboard now distinguish partial runs from the full design and report claim stability and agreement with label equality. Scrubbed Stage 2 exports are separate from Stage 1. Offline checks cover empty, pilot and complete runs. No live introspection or judging took place during the build.

@@ -383,6 +383,7 @@ def run_stage1(
     dry_run: bool = False,
     expand_plan: bool = False,
     reports_dir: Path = Path("reports"),
+    claude_config_dir: str | None = None,
     backend_factory: Callable[[ModelSpec, str, int], Backend] | None = None,
     sleep_fn: Callable[[float], None] | None = None,
     args_meta: dict[str, Any] | None = None,
@@ -470,6 +471,11 @@ def run_stage1(
         m.id: factory(m, cfg.neutral_system_prompt, cfg.timeout_seconds)
         for m in active_models
     }
+
+    if claude_config_dir:
+        for model in active_models:
+            if model.provider == "claude":
+                backends[model.id].claude_config_dir = claude_config_dir
 
     state_lock = threading.Lock()
     # Cancellation closes admission. Only a storage failure also disables writes.

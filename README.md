@@ -44,6 +44,24 @@ python3 consistency_checker.py run --only claude-haiku-5-5 --variant blunt scena
 
 Use `--max-calls` to cap attempts, including retries and optional judging. Resume with `run --run-id RUN_ID`. Add `--expand-run` to extend its saved plan. Start a new run if settings changed. See [CLI isolation and limitations](ISOLATION.md) before running. For offline tests, install pytest and run `python3 -m pytest`.
 
+## Stage 2 introspection
+
+Use a database with scored Stage 1 answers. Preview the full plan first. The pilot and full commands below make live calls. Append `--dry-run` to either for a read-only preview.
+
+```sh
+python3 consistency_checker.py run --stage 2 --enable-stage2 --dry-run
+
+python3 consistency_checker.py run --stage 2 --enable-stage2 \
+  --only claude-haiku-5-5 gpt-6.2-sol gemini-4-neon grok-4.7 \
+  --pairs flip --stage2-repeats 1 --max-calls 4
+
+python3 consistency_checker.py run --stage 2 --enable-stage2
+```
+
+The default `--stage2-run-id stage2-r1` lets the full run reuse the pilot’s four successful cells. A fresh full plan has 66 cells. Retries count toward `--max-calls`, so a capped pilot may finish fewer than four. Stage 2 reads a cached CLI version when available and otherwise leaves it blank. Each attempt launches only the prompt process. Rerunning skips completed cells and retries failures. Use a new Stage 2 ID for an independent experiment. Use `--claude-config-dir PATH` to override the inherited `CLAUDE_CONFIG_DIR` for Claude only.
+
+By default, Stage 2 pools all `stage1-r*` and `release-*` rows for each model. Use `--run-id` to select one source run. Each configured variant needs a strict majority of included, decisive stored labels. The first matching answer in repeat-index then answer-ID order represents it. Stage 2 never scores answers or calls a judge. The preview flags unexpected label comparisons and explains missing majorities. The same prompt is repeated three times per pair by default. See [design and status](RESULTS.md#stage-2-introspection) and the [CSV](docs/data/stage2.csv) and [JSON](docs/data/stage2.json) exports.
+
 ## Regenerate the reports
 
 The local SQLite database stays private. These commands use your own `answers.db`. The published [CSV](docs/data/answers.csv) and [JSON](docs/data/answers.json) contain scrubbed Stage 1 responses.
@@ -52,6 +70,10 @@ The local SQLite database stays private. These commands use your own `answers.db
 python3 consistency_checker.py report --published
 python3 report_html.py --db answers.db --published --out docs
 ```
+
+The HTML and data exporter redacts configuration settings and paths matching the current `CLAUDE_CONFIG_DIR` from Stage 2 replies. If a run used a different directory, pass `--claude-config-dir PATH` to `report_html.py` for each such directory to remove unlabelled mentions too. The database stores no routing paths in run settings.
+
+The `report --published` command also refreshes the delimited Stage 2 section of the existing `RESULTS.md` beside the reports directory. It preserves the Stage 1 text. Public summaries and exports use the same stable alias for each custom Stage 2 run. IDs of the form `stage2-r1` retain their names.
 
 Use a run ID in place of `all` for a single run. Markdown defaults to the latest run and writes to `reports/`. HTML defaults to all runs for the configured question and scores missing labels in memory. Markdown's optional `--rescore` uses each run’s saved scoring settings and leaves labels unchanged if any selected run lacks them.
 

@@ -294,10 +294,11 @@ def test_tool_assisted_sources_judges_and_self_reports(run, monkeypatch, cfg, tm
     assert json.loads(row["raw_meta"])["judge_tool_excluded"]
     _, md, _ = generate_report(conn=conn, question=cfg.get_question(), run_id="tools", reports_dir=tmp_path)
     assert "Judge responses excluded for tool use: 1" in md.read_text()
-    options = dict(conn=conn, cfg=cfg, models=[cfg.get_model(CODEX)], source_run_id="tools",
+    options = dict(conn=conn, cfg=cfg, models=[cfg.get_model(CODEX)], source_run_id="tools", repeats=1,
                    question=cfg.get_question(), enable_stage2=True)
     assert run_stage2(**options) == []
     assert len(calls) == 3
+    conn.execute("UPDATE answers SET variant='hurried' WHERE variant='scenario'")
     conn.execute("UPDATE answers SET stance='yes', raw_meta='{}'")
     conn.commit()
     monkeypatch.setattr(Backend, "ask", lambda self, prompt:
